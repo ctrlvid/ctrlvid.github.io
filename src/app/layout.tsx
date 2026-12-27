@@ -24,7 +24,7 @@ const policy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https://i.ytimg.com",
+  "img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com",
   "connect-src 'self' https://www.youtube.com https://www.googleapis.com https://generativelanguage.googleapis.com https://api.groq.com",
   "object-src 'none'",
   "base-uri 'none'",

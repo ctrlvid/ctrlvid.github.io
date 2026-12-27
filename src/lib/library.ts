@@ -1,6 +1,7 @@
 /** Everything that changes the library. */
 
 import { checkGroqKey } from "./ai";
+import { checkChannels } from "./channels";
 import {
   changed,
   type Collection,
@@ -79,7 +80,7 @@ export async function addVideos(links: string): Promise<Added> {
       already++;
     } else {
       added++;
-      if (automatic && canTranscribe(video) && !video.isMusic) {
+      if (automatic && wantsTranscript(video)) {
         await tx.objectStore("jobs").put(newJob(id));
       }
     }
@@ -95,6 +96,30 @@ export async function addVideos(links: string): Promise<Added> {
   changed();
   if (added > 0) void keepSafe();
   return { added, already, problems };
+}
+
+/** Save a video that's already known, from a channel. */
+export async function saveVideo(video: Video) {
+  const { gemini } = await getKeys();
+  const tx = (await database()).transaction(
+    ["videos", "jobs", "settings"],
+    "readwrite",
+  );
+  const settings = tx.objectStore("settings");
+  if (!(await tx.objectStore("videos").getKey(video.id))) {
+    await tx.objectStore("videos").put({ ...video, savedAt: Date.now() });
+    if (
+      gemini &&
+      (await settings.get(AUTOMATIC)) === true &&
+      wantsTranscript(video)
+    ) {
+      await tx.objectStore("jobs").put(newJob(video.id));
+    }
+    await countChanges(settings, 1);
+  }
+  await tx.done;
+  changed();
+  void keepSafe();
 }
 
 /** Ask the browser not to clear the library when it needs room. */
@@ -299,6 +324,10 @@ const newJob = (videoId: string): Job => ({
   busyUntil: null,
 });
 
+/** Lyrics are of little use for searching, and would use up the limit. */
+const wantsTranscript = (video: Video) =>
+  canTranscribe(video) && !video.isMusic;
+
 export const canTranscribe = (video: Video) =>
   video.available && (!!video.durationSeconds || !!video.titleOnly);
 
@@ -395,6 +424,7 @@ export async function saveKey(name: KeyName, value: string) {
   if (name === "youtube") {
     // The key is saved, whether or not this works.
     refreshOldVideos().catch((error) => console.warn(error));
+    checkChannels().catch((error) => console.warn(error));
   }
 }
 

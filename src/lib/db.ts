@@ -64,6 +64,25 @@ export type Collection = {
   videoIds: string[];
 };
 
+/** A YouTube channel someone follows. */
+export type Channel = {
+  /** YouTube's ID. */
+  id: string;
+  title: string;
+  thumbnailUrl: string | null;
+  /** The playlist YouTube keeps all of its videos in. */
+  uploadsId: string;
+  /** The latest ones, newest first. They aren't in the library. */
+  videos: Video[];
+  /** Where older ones go on, if there are any. */
+  nextPage: string | null;
+  checkedAt: number;
+  /** Why the last check failed, if it did. */
+  problem: string | null;
+  /** When it was last looked at here. What came later is new. */
+  seenAt: number;
+};
+
 export type KeyName = "youtube" | "gemini" | "groq";
 export type Keys = Partial<Record<KeyName, string>>;
 
@@ -73,12 +92,13 @@ interface Schema extends DBSchema {
   jobs: { key: string; value: Job };
   settings: { key: string; value: unknown };
   collections: { key: string; value: Collection };
+  channels: { key: string; value: Channel };
 }
 
 let opened: Promise<IDBPDatabase<Schema>> | undefined;
 
 export function database() {
-  opened ??= openDB<Schema>("ctrlvid", 2, {
+  opened ??= openDB<Schema>("ctrlvid", 3, {
     // Each step adds to what the one before it made, so older libraries are
     // kept. Never change a step that people may already have: add another.
     upgrade(db, oldVersion) {
@@ -90,6 +110,9 @@ export function database() {
       }
       if (oldVersion < 2) {
         db.createObjectStore("collections", { keyPath: "id" });
+      }
+      if (oldVersion < 3) {
+        db.createObjectStore("channels", { keyPath: "id" });
       }
     },
     // Lets another tab with a newer version of this page go ahead.

@@ -13,7 +13,8 @@ import {
 import { DownloadButton } from "@/components/download-button";
 import { RemoveButton } from "@/components/remove-button";
 import { WithLibrary } from "@/components/with-library";
-import { restoreBackup } from "@/lib/backup";
+import { restoreBackup, type Restored } from "@/lib/backup";
+import { checkChannels } from "@/lib/channels";
 import type { KeyName } from "@/lib/db";
 import { formatTime, plural } from "@/lib/format";
 import { removeKey, saveKey, setAutomatic } from "@/lib/library";
@@ -40,7 +41,7 @@ function Keys({ library: { keys } }: { library: Library }) {
       <p className="mt-2">
         You can save videos, search their titles and paste transcripts without
         any key. To have transcripts written for you, or to ask questions, you
-        need the first one.
+        need the first one. To follow channels, you need the second.
       </p>
       <p className="mt-2 text-muted">
         A key is like a password that lets {NAME} use a service for you. Each
@@ -68,7 +69,7 @@ function Keys({ library: { keys } }: { library: Library }) {
         title="YouTube"
         need="Optional"
         added={keys.youtube}
-        does="Adds descriptions, lengths, dates and view counts to your videos, so you can search and ask about descriptions too. Free for thousands of videos a day."
+        does="Lets you follow channels. Also adds descriptions, lengths, dates and view counts to your videos, so you can search and ask about descriptions too. Free for thousands of videos a day."
       >
         <li>
           Open <Out href="https://console.cloud.google.com/projectcreate" />,
@@ -305,6 +306,16 @@ function Automatic({
   );
 }
 
+const listAdded = (added: Restored) =>
+  new Intl.ListFormat("en").format(
+    (["video", "transcript", "collection", "channel"] as const).flatMap(
+      (noun) => {
+        const count = added[`${noun}s`];
+        return count > 0 ? plural(count, noun) : [];
+      },
+    ),
+  );
+
 function YourLibrary({
   library: { videos, changes, downloadedAt },
 }: {
@@ -325,9 +336,10 @@ function YourLibrary({
     setError(
       await attempt(async () => {
         const added = await restoreBackup(await file.text());
+        checkChannels().catch((error) => console.warn(error));
         setMessage(
-          added.videos + added.transcripts + added.collections > 0
-            ? `Added ${plural(added.videos, "video")}, ${plural(added.transcripts, "transcript")} and ${plural(added.collections, "collection")}.`
+          Object.values(added).some((count) => count > 0)
+            ? `Added ${listAdded(added)}.`
             : "Everything in that file is already in your library.",
         );
       }),

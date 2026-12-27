@@ -31,7 +31,7 @@ const KEYS = [
     limit: "A daily limit, then it goes on the next day",
   },
   {
-    can: "Search descriptions too, and see lengths and dates",
+    can: "Follow channels, search descriptions too, and see lengths and dates",
     key: "YouTube key, if you like",
     limit: "Thousands of videos a day",
   },

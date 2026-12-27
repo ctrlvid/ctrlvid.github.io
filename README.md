@@ -7,7 +7,7 @@ install, no account, no server.
 ![The front page, with a search for "coffee" that marks the moments it's said in three videos](docs/front-page.png)
 
 There's also **CtrlVid Offline**, which you install on your own computer. It does
-more: it follows channels, searches by meaning, and works with the page closed.
+more: it searches by meaning, and works with the page closed.
 
 - **[Use it](#use-it)** if you just want to try it.
 - **[How it works](#how-it-works)** if you're curious.
@@ -35,7 +35,7 @@ A key is like a password that lets the app use a service in your name.
 | --- | --- |
 | Save videos, sort them into collections, search titles and channels, paste transcripts | **None** |
 | Have transcripts written for you, and ask questions | **Gemini**, free with a daily limit |
-| Search descriptions too, and see lengths and dates | YouTube, free, if you like |
+| Follow channels, search descriptions too, and see lengths and dates | YouTube, free, if you like |
 | Ask more questions, a little faster | Groq, free with a limit, if you like |
 
 The Settings page shows how to make each one, step by step.
@@ -46,6 +46,7 @@ The Settings page shows how to make each one, step by step.
   it**, so use **Download my library** in Settings now and then.
 - Transcripts are only written while the page is open. Close it, and they go on
   the next time.
+- Following a channel doesn't save its videos. You choose the ones you want.
 - You choose which videos get a transcript. In Settings you can have every new
   one get it by itself.
 - The AI can mishear words and get answers wrong. Every answer links to the

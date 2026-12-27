@@ -27,6 +27,7 @@ export function VideoCard({
   video,
   terms = [],
   hit,
+  isSaved = true,
   children,
 }: {
   video: SavedVideo;
@@ -34,6 +35,8 @@ export function VideoCard({
   terms?: string[];
   /** Where those were found. */
   hit?: Hit;
+  /** False if it's only in a channel, so there's no transcript to open. */
+  isSaved?: boolean;
   /** Controls shown under the card. */
   children?: ReactNode;
 }) {
@@ -125,13 +128,15 @@ export function VideoCard({
       )}
       <div className="mt-1 -ml-1.5 flex flex-wrap items-center">
         {children}
-        <Link
-          href={transcript}
-          aria-label={`${video.hasTranscript ? "Transcript of" : "Add a transcript to"} ${video.title}`}
-          className="rounded px-1.5 py-1 text-sm text-muted hover:text-ink hover:underline"
-        >
-          {video.hasTranscript ? "Transcript" : "Add transcript"}
-        </Link>
+        {isSaved && (
+          <Link
+            href={transcript}
+            aria-label={`${video.hasTranscript ? "Transcript of" : "Add a transcript to"} ${video.title}`}
+            className="rounded px-1.5 py-1 text-sm text-muted hover:text-ink hover:underline"
+          >
+            {video.hasTranscript ? "Transcript" : "Add transcript"}
+          </Link>
+        )}
       </div>
     </li>
   );

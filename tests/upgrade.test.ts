@@ -29,4 +29,5 @@ test("a library from before an update keeps everything", async () => {
   expect(await db.get("jobs", id("two"))).toMatchObject({ doneSeconds: 300 });
   expect(await getKeys()).toEqual({ gemini: "g-key" });
   expect(await db.getAll("collections")).toEqual([]);
+  expect(await db.getAll("channels")).toEqual([]);
 });

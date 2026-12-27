@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 
 import {
+  type Channel,
   database,
   getKeys,
   type Job,
@@ -44,6 +45,8 @@ export type Library = {
   videos: SavedVideo[];
   /** By name. */
   collections: CollectionView[];
+  /** The channels followed, by name. */
+  channels: Channel[];
   /** Which keys there are. */
   keys: Record<KeyName, boolean>;
   /** Whether new videos get a transcript without asking for it. */
@@ -95,6 +98,7 @@ async function read(): Promise<Library> {
     done,
     jobs,
     collections,
+    channels,
     keys,
     automatic,
     changes,
@@ -104,6 +108,7 @@ async function read(): Promise<Library> {
     db.getAllKeys("transcripts"),
     db.getAll("jobs"),
     db.getAll("collections"),
+    db.getAll("channels"),
     getKeys(),
     getAutomatic(),
     db.get("settings", "changes"),
@@ -139,6 +144,7 @@ async function read(): Promise<Library> {
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name)),
+    channels: channels.sort((a, b) => a.title.localeCompare(b.title)),
     automatic,
     keys: {
       youtube: !!keys.youtube,

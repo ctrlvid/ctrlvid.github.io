@@ -12,7 +12,7 @@ export function RemoveButton({
   action,
 }: {
   title: string;
-  verb?: "Remove" | "Delete";
+  verb?: "Remove" | "Delete" | "Unfollow";
   /** What else goes or stays, shown while asking to confirm. */
   note?: string;
   action: () => Promise<unknown>;

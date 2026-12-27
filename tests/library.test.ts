@@ -404,6 +404,7 @@ test("a library can be moved to another browser, without the keys", async () => 
     videos: 1,
     transcripts: 1,
     collections: 0,
+    channels: 0,
   });
   expect(await passages("one")).toHaveLength(2);
   expect(await passages("two")).toEqual([{ start: null, text: "Mine" }]);
@@ -411,6 +412,7 @@ test("a library can be moved to another browser, without the keys", async () => 
     videos: 0,
     transcripts: 0,
     collections: 0,
+    channels: 0,
   });
 });
 

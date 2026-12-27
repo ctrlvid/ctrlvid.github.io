@@ -1,6 +1,7 @@
 /** Saves the library as a file, and reads such a file back in. */
 
 import {
+  type Channel,
   changed,
   type Collection,
   database,
@@ -20,11 +21,13 @@ export async function makeBackup(): Promise<string> {
     "videos",
     "transcripts",
     "collections",
+    "channels",
   ]);
-  const [videos, transcripts, collections] = await Promise.all([
+  const [videos, transcripts, collections, channels] = await Promise.all([
     tx.objectStore("videos").getAll(),
     tx.objectStore("transcripts").getAll(),
     tx.objectStore("collections").getAll(),
+    tx.objectStore("channels").getAll(),
   ]);
   return JSON.stringify({
     format: FORMAT,
@@ -33,19 +36,29 @@ export async function makeBackup(): Promise<string> {
     videos,
     transcripts,
     collections,
+    // Their videos can be looked up again.
+    channels: channels.map(({ id, title, thumbnailUrl, uploadsId }) => ({
+      id,
+      title,
+      thumbnailUrl,
+      uploadsId,
+    })),
   });
 }
 
+export type Restored = Record<
+  "videos" | "transcripts" | "collections" | "channels",
+  number
+>;
+
 /** Add what's in a file to the library. What's there already stays. */
-export async function restoreBackup(
-  text: string,
-): Promise<{ videos: number; transcripts: number; collections: number }> {
-  const { videos, transcripts, collections } = readBackup(text);
+export async function restoreBackup(text: string): Promise<Restored> {
+  const { videos, transcripts, collections, channels } = readBackup(text);
   const tx = (await database()).transaction(
-    ["videos", "transcripts", "jobs", "collections"],
+    ["videos", "transcripts", "jobs", "collections", "channels"],
     "readwrite",
   );
-  const added = { videos: 0, transcripts: 0, collections: 0 };
+  const added = { videos: 0, transcripts: 0, collections: 0, channels: 0 };
 
   for (const video of videos) {
     if (await tx.objectStore("videos").getKey(video.id)) continue;
@@ -82,6 +95,12 @@ export async function restoreBackup(
     });
   }
 
+  for (const channel of channels) {
+    if (await tx.objectStore("channels").getKey(channel.id)) continue;
+    await tx.objectStore("channels").put(channel);
+    added.channels++;
+  }
+
   await tx.done;
   changed(true);
   return added;
@@ -92,6 +111,7 @@ export function readBackup(text: string): {
   videos: Video[];
   transcripts: Transcript[];
   collections: Collection[];
+  channels: Channel[];
 } {
   let file: unknown;
   try {
@@ -119,6 +139,9 @@ export function readBackup(text: string): {
     // Older files have none.
     collections: Array.isArray(file.collections)
       ? file.collections.flatMap((item) => readCollection(item) ?? [])
+      : [],
+    channels: Array.isArray(file.channels)
+      ? file.channels.flatMap((item) => readChannel(item) ?? [])
       : [],
   };
 }
@@ -162,6 +185,31 @@ function readCollection(item: unknown): Collection | null {
   const id = text(item.id).slice(0, 100);
   const name = text(item.name).trim().slice(0, 120);
   return id && name ? { id, name, videoIds: item.videoIds.filter(isId) } : null;
+}
+
+function readChannel(item: unknown): Channel | null {
+  if (!isObject(item)) return null;
+  const id = text(item.id);
+  const uploadsId = text(item.uploadsId);
+  const picture = text(item.thumbnailUrl);
+  if (!/^UC[\w-]{22}$/.test(id) || !/^[\w-]{10,60}$/.test(uploadsId)) {
+    return null;
+  }
+  return {
+    id,
+    title: text(item.title) || id,
+    thumbnailUrl:
+      /^https:\/\/yt3\.(?:ggpht|googleusercontent)\.com\//.test(picture)
+        ? picture
+        : null,
+    uploadsId,
+    // Looked up as soon as there's a key.
+    videos: [],
+    nextPage: null,
+    checkedAt: 0,
+    problem: null,
+    seenAt: Date.now(),
+  };
 }
 
 function readTranscript(item: unknown): Transcript | null {

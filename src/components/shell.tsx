@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect } from "react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
+import { checkChannels } from "@/lib/channels";
 import { refreshOldVideos } from "@/lib/library";
 import { startQueue } from "@/lib/queue";
 import { NAME } from "@/lib/site";
@@ -12,9 +13,9 @@ import { NAME } from "@/lib/site";
 const sections = [
   { name: "Videos", href: "/videos/" },
   { name: "Collections", href: "/collections/" },
+  { name: "Channels", href: "/channels/" },
   { name: "Search", href: "/search/" },
   { name: "Ask", href: "/ask/" },
-  { name: "Settings", href: "/settings/" },
 ];
 
 /** Around every page of the app. Stays when going from one to another. */
@@ -24,6 +25,13 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     startQueue();
     refreshOldVideos().catch((error) => console.warn(error));
+
+    const check = () =>
+      checkChannels().catch((error) => console.warn(error));
+    void check();
+    // Only looks in those that haven't been checked for hours.
+    const timer = setInterval(check, 15 * 60 * 1000);
+    return () => clearInterval(timer);
   }, []);
 
   return (
@@ -49,8 +57,15 @@ export function Shell({ children }: { children: ReactNode }) {
             ))}
           </nav>
         </div>
-        <div className="-mx-3">
+        <div className="-mx-3 flex items-center">
           <ThemeToggle />
+          <Link
+            href="/settings/"
+            aria-current={path === "/settings/" ? "page" : undefined}
+            className="rounded-md px-3 py-2 text-sm text-muted hover:text-ink aria-[current=page]:text-ink"
+          >
+            Settings
+          </Link>
         </div>
       </header>
       <main>{children}</main>

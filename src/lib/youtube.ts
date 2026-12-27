@@ -1,7 +1,7 @@
-import type { Video } from "./db";
+import type { Channel, Video } from "./db";
 import { Problem } from "./problem";
 
-const API = "https://www.googleapis.com/youtube/v3/videos";
+const API = "https://www.googleapis.com/youtube/v3";
 const MAX_IDS_PER_REQUEST = 50;
 /** Where websites get what they need to show a video. Takes no key. */
 const TITLES = "https://www.youtube.com/oembed";
@@ -40,6 +40,106 @@ export function readVideoId(link: string): string | null {
   else if (["shorts", "embed", "live"].includes(first)) id = second;
 
   return id && VIDEO_ID.test(id) ? id : null;
+}
+
+/** A channel, and what YouTube looks it up by. */
+type ChannelRef = { by: "id" | "forHandle" | "forUsername"; value: string };
+
+const CHANNEL_ID = /^UC[\w-]{22}$/;
+// Handles may use any letters, so only rule out what separates things.
+const CHANNEL_NAME = /^[^\s/?#&@,]{1,100}$/;
+
+/**
+ * Read a link to a channel, a @name or an ID, or null if it's none of those.
+ *
+ * Old /c/name links can't be looked up as such, but YouTube turned most of
+ * them into @names.
+ */
+export function readChannel(link: string): ChannelRef | null {
+  const value = link.trim();
+  if (CHANNEL_ID.test(value)) return { by: "id", value };
+  if (value.startsWith("@")) return named("forHandle", value.slice(1));
+
+  let parts: string[];
+  try {
+    const url = new URL(value.includes("://") ? value : `https://${value}`);
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      !HOSTS.includes(url.hostname)
+    ) {
+      return null;
+    }
+    parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return null;
+  }
+
+  const [kind = "", name = ""] = parts;
+  if (kind.startsWith("@")) return named("forHandle", kind.slice(1));
+  if (kind === "channel" && CHANNEL_ID.test(name)) {
+    return { by: "id", value: name };
+  }
+  if (kind === "user") return named("forUsername", name);
+  if (kind === "c") return named("forHandle", name);
+  return null;
+}
+
+const named = (by: ChannelRef["by"], value: string) =>
+  CHANNEL_NAME.test(value) ? { by, value } : null;
+
+type ChannelItem = {
+  id: string;
+  snippet: { title: string; thumbnails?: Record<string, { url: string }> };
+  contentDetails?: { relatedPlaylists?: { uploads?: string } };
+};
+
+/** Look a channel up, or null if there's none. */
+export async function fetchChannel(
+  key: string,
+  { by, value }: ChannelRef,
+): Promise<Pick<
+  Channel,
+  "id" | "title" | "thumbnailUrl" | "uploadsId"
+> | null> {
+  const query = new URLSearchParams({
+    part: "snippet,contentDetails",
+    [by]: value,
+  });
+  const { items = [] } = await get<ChannelItem>("channels", query, key);
+  if (items.length === 0) return null;
+
+  const [{ id, snippet, contentDetails }] = items;
+  const pictures = snippet.thumbnails ?? {};
+  return {
+    id,
+    title: snippet.title,
+    thumbnailUrl: (pictures.medium ?? pictures.default)?.url ?? null,
+    uploadsId:
+      contentDetails?.relatedPlaylists?.uploads ?? `UU${id.slice(2)}`,
+  };
+}
+
+/** Up to 50 of a channel's videos, newest first. Costs 2 units of 10,000. */
+export async function fetchUploads(
+  key: string,
+  uploadsId: string,
+  page: string | null = null,
+): Promise<{ videos: Video[]; nextPage: string | null }> {
+  const query = new URLSearchParams({
+    part: "contentDetails",
+    playlistId: uploadsId,
+    maxResults: String(MAX_IDS_PER_REQUEST),
+    ...(page && { pageToken: page }),
+  });
+  const { items = [], nextPageToken } = await get<{
+    contentDetails: { videoId: string };
+  }>("playlistItems", query, key);
+  const ids = items.map((item) => item.contentDetails.videoId);
+  const found = await fetchVideos(key, ids);
+  return {
+    videos: ids.flatMap((id) => found.get(id) ?? []),
+    nextPage: nextPageToken ?? null,
+  };
 }
 
 type Item = {
@@ -124,7 +224,7 @@ export async function fetchVideos(
       part: "snippet,contentDetails,statistics",
       id: ids.slice(start, start + MAX_IDS_PER_REQUEST).join(","),
     });
-    const { items = [] } = await get(`${API}?${query}`, key);
+    const { items = [] } = await get<Item>("videos", query, key);
     for (const item of items) found.set(item.id, readItem(item));
   }
 
@@ -164,11 +264,17 @@ export function readDuration(value: string | undefined): number | null {
   return ((days * 24 + hours) * 60 + minutes) * 60 + seconds || null;
 }
 
-async function get(url: string, key: string): Promise<{ items?: Item[] }> {
+type Page<T> = { items?: T[]; nextPageToken?: string };
+
+async function get<T>(
+  what: string,
+  query: URLSearchParams,
+  key: string,
+): Promise<Page<T>> {
   let response: Response;
   let body;
   try {
-    response = await fetch(url, {
+    response = await fetch(`${API}/${what}?${query}`, {
       // Not in the address, which can end up in logs.
       headers: { "x-goog-api-key": key },
       signal: AbortSignal.timeout(20_000),
@@ -194,6 +300,7 @@ async function get(url: string, key: string): Promise<{ items?: Item[] }> {
       "not_enabled",
     );
   }
+  if (reason === "playlistNotFound") return {};
   if (status === 429 || status >= 500 || /rateLimit/i.test(reason)) {
     throw unreachable();
   }
