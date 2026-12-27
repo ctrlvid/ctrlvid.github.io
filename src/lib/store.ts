@@ -11,11 +11,13 @@ import {
   type Job,
   type KeyName,
   onChange,
+  onWaiting,
   type Transcript,
   type Video,
 } from "./db";
 import { canTranscribe, getAutomatic } from "./library";
 import { explain } from "./problem";
+import { NAME } from "./site";
 
 export type JobView = {
   state: "waiting" | "working" | "paused" | "failed";
@@ -65,6 +67,18 @@ let loading = false;
 let again = false;
 const listeners = new Set<() => void>();
 
+/** Opening a library normally takes a fraction of a second. */
+const SLOW = 5000;
+
+/** Say why nothing is shown yet. The library replaces this once it's open. */
+function waitForOthers() {
+  if (state.library) return;
+  state = {
+    problem: `Your library can't open yet, because another tab is still using it. Close all other tabs and windows with ${NAME}, then reload this page. Your videos are safe.`,
+  };
+  listeners.forEach((tell) => tell());
+}
+
 async function load() {
   // Changes can come faster than they're read.
   if (loading) {
@@ -72,6 +86,8 @@ async function load() {
     return;
   }
   loading = true;
+  // Some browsers never say what they're waiting for.
+  const slow = setTimeout(waitForOthers, SLOW);
   do {
     again = false;
     try {
@@ -88,6 +104,7 @@ async function load() {
     }
     listeners.forEach((tell) => tell());
   } while (again);
+  clearTimeout(slow);
   loading = false;
 }
 
@@ -185,6 +202,7 @@ let watching = false;
 function subscribe(listener: () => void) {
   if (!watching) {
     watching = true;
+    onWaiting(waitForOthers);
     onChange(() => void load());
     void load();
   }

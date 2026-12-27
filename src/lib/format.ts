@@ -21,6 +21,8 @@ export function formatDuration(totalSeconds: number) {
 export const watchUrl = (id: string, seconds?: number | null) =>
   `https://www.youtube.com/watch?v=${id}${seconds ? `&t=${Math.floor(seconds)}s` : ""}`;
 
+export const formatCount = (count: number) => compact.format(count);
+
 export const formatViews = (views: number) =>
   `${compact.format(views)} ${views === 1 ? "view" : "views"}`;
 

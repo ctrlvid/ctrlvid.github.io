@@ -12,19 +12,21 @@ import { WithLibrary } from "@/components/with-library";
 import { link, useAddress } from "@/lib/address";
 import {
   checkChannel,
-  type Followed,
-  followChannels,
+  findChannels,
+  followChannel,
   isNew,
   loadOlder,
   markSeen,
+  type Search,
   unfollowChannel,
 } from "@/lib/channels";
 import type { Channel, Video } from "@/lib/db";
-import { formatTime, plural } from "@/lib/format";
+import { formatCount, formatTime, plural } from "@/lib/format";
 import { saveVideo } from "@/lib/library";
 import { attempt } from "@/lib/problem";
 import { NAME } from "@/lib/site";
 import type { Library } from "@/lib/store";
+import type { FoundChannel } from "@/lib/youtube";
 
 const PAGE_SIZE = 48;
 
@@ -66,13 +68,13 @@ function All({ library }: { library: Library }) {
 
   return (
     <>
-      {keys.youtube ? <Follow /> : <KeyNeeded />}
+      {keys.youtube ? <FindChannels followed={channels} /> : <KeyNeeded />}
       <h1 className="mt-10 text-2xl font-semibold tracking-tight">
         Your channels
       </h1>
       <p className="mt-1 text-muted">
         {channels.length === 0
-          ? "You don’t follow any yet. Their videos show up here, and you choose which ones to save."
+          ? "You don’t follow any yet. Find one above. Its videos show up here, and you choose which ones to save."
           : `${plural(channels.length, "channel")}. New videos are looked up while ${NAME} is open.`}
       </p>
       <ul className="mt-6 divide-y divide-line border-y border-line empty:hidden">
@@ -138,7 +140,11 @@ function Row({ channel }: { channel: Channel }) {
   );
 }
 
-const Picture = ({ channel }: { channel: Channel }) => (
+const Picture = ({
+  channel,
+}: {
+  channel: Pick<Channel, "thumbnailUrl">;
+}) => (
   <span className="relative size-12 shrink-0 overflow-hidden rounded-full bg-panel">
     {channel.thumbnailUrl && (
       <Image
@@ -303,76 +309,153 @@ const KeyNeeded = () => (
   </div>
 );
 
-function Follow() {
+/** Finds channels by name or link, to pick the right one and follow it. */
+function FindChannels({ followed }: { followed: Channel[] }) {
   const id = useId();
-  const [links, setLinks] = useState("");
+  const [wanted, setWanted] = useState("");
   const [error, setError] = useState<string>();
-  const [result, setResult] = useState<Followed>();
+  const [result, setResult] = useState<Search>();
   const [pending, startTransition] = useTransition();
 
-  function follow() {
+  function find() {
     if (pending) return;
     startTransition(async () => {
       setResult(undefined);
       setError(
-        await attempt(async () => {
-          setResult(await followChannels(links));
-          setLinks("");
-        }),
+        await attempt(async () => setResult(await findChannels(wanted))),
       );
     });
   }
 
   return (
-    <form
-      className="max-w-2xl"
-      onSubmit={(event) => {
-        event.preventDefault();
-        follow();
-      }}
-    >
-      <label htmlFor={id} className="text-sm font-medium">
-        Follow a channel
-      </label>
-      <div className="mt-1.5 flex flex-wrap gap-2">
-        <input
-          id={id}
-          value={links}
-          onChange={(event) => setLinks(event.target.value)}
-          required
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          placeholder="A channel’s link, or its @name"
-          className="min-w-0 flex-1 basis-60 rounded-md border border-line bg-panel px-3 py-2.5 text-base placeholder:text-muted"
-        />
-        <button
-          aria-disabled={pending}
-          className="rounded-md bg-accent px-5 py-2.5 font-medium text-on-accent aria-disabled:opacity-60"
-        >
-          {pending ? "Looking…" : "Follow"}
-        </button>
+    <div className="max-w-3xl">
+      <form
+        role="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          find();
+        }}
+      >
+        <label htmlFor={id} className="text-sm font-medium">
+          Find a channel
+        </label>
+        <div className="mt-1.5 flex flex-wrap gap-2">
+          <input
+            id={id}
+            type="search"
+            value={wanted}
+            onChange={(event) => setWanted(event.target.value)}
+            required
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="A name, like TED. A link or @name works too"
+            className="min-w-0 flex-1 basis-60 rounded-md border border-line bg-panel px-3 py-2.5 text-base placeholder:text-muted"
+          />
+          <button
+            aria-disabled={pending}
+            className="rounded-md bg-accent px-5 py-2.5 font-medium text-on-accent aria-disabled:opacity-60"
+          >
+            {pending ? "Searching…" : "Search"}
+          </button>
+        </div>
+      </form>
+      <div role="status" className="mt-2 text-sm text-danger empty:hidden">
+        {error ||
+          result?.problems.map((problem) => (
+            <p key={problem} className="break-all">
+              {problem}
+            </p>
+          ))}
       </div>
-      <div role="status" className="mt-2 text-sm">
-        {error && <p className="text-danger">{error}</p>}
-        {result && (
-          <>
-            {result.added.length > 0 && (
-              <p>You now follow {names(result.added)}.</p>
-            )}
-            {result.already.length > 0 && (
-              <p>You already follow {names(result.already)}.</p>
-            )}
-            {result.problems.map((problem) => (
-              <p key={problem} className="break-all text-danger">
-                {problem}
-              </p>
+      {result && (
+        <section aria-label="Channels found" className="mt-5">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-semibold">
+              {result.channels.length > 0
+                ? "Channels found"
+                : "No channels found"}
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setResult(undefined);
+                setWanted("");
+              }}
+              className="rounded px-1.5 py-1 text-sm text-muted hover:underline"
+            >
+              Close
+            </button>
+          </div>
+          {result.channels.length === 0 && (
+            <p className="mt-1 text-muted">
+              Try another spelling, or paste the channel’s link.
+            </p>
+          )}
+          <ul className="mt-2 divide-y divide-line border-y border-line empty:hidden">
+            {result.channels.map((channel) => (
+              <FoundRow
+                key={channel.id}
+                channel={channel}
+                isFollowed={followed.some((one) => one.id === channel.id)}
+              />
             ))}
-          </>
-        )}
-      </div>
-    </form>
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
 
-const names = (list: string[]) => new Intl.ListFormat("en").format(list);
+function FoundRow({
+  channel,
+  isFollowed,
+}: {
+  channel: FoundChannel;
+  isFollowed: boolean;
+}) {
+  const { id, title, handle, subscribers, description } = channel;
+  const facts = [
+    handle,
+    subscribers !== null && `${formatCount(subscribers)} subscribers`,
+  ].filter(Boolean);
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+      <a
+        href={`https://www.youtube.com/channel/${id}`}
+        target="_blank"
+        rel="noreferrer"
+        className="group flex min-w-0 flex-1 basis-60 items-center gap-4 rounded-md"
+      >
+        <Picture channel={channel} />
+        <span className="min-w-0">
+          <span className="block truncate font-medium group-hover:underline">
+            {title}
+          </span>
+          <span className="block truncate text-sm text-muted">
+            {facts.join(" · ")}
+          </span>
+          {description && (
+            <span className="line-clamp-1 text-sm text-muted">
+              {description}
+            </span>
+          )}
+        </span>
+      </a>
+      {isFollowed ? (
+        <span role="status" className="px-4 py-2 text-sm text-accent">
+          Following
+        </span>
+      ) : (
+        <ActionButton
+          look="outlined"
+          action={() => followChannel(channel)}
+          label={`Follow ${title}`}
+        >
+          Follow
+        </ActionButton>
+      )}
+    </li>
+  );
+}

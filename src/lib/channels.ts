@@ -2,7 +2,13 @@
 
 import { type Channel, changed, database, getKeys } from "./db";
 import { explain, Problem } from "./problem";
-import { fetchChannel, fetchUploads, readChannel } from "./youtube";
+import {
+  fetchChannel,
+  fetchUploads,
+  type FoundChannel,
+  readChannel,
+  searchChannels,
+} from "./youtube";
 
 const HOUR = 60 * 60 * 1000;
 /** How often to look for new videos while the page is open. */
@@ -18,61 +24,77 @@ async function youtubeKey(): Promise<string> {
   );
 }
 
-export type Followed = {
-  added: string[];
-  already: string[];
-  /** What isn't a channel, or can't be found. */
+export type Search = {
+  channels: FoundChannel[];
+  /** Links that lead nowhere. */
   problems: string[];
 };
 
-export async function followChannels(links: string): Promise<Followed> {
-  const given = [...new Set(links.split(/[\s,]+/).filter(Boolean))];
-  if (given.length === 0) {
-    throw new Problem("Paste a channel link or a @name.", "empty");
+/** Find channels by name, or by links and @names, one or many. */
+export async function findChannels(wanted: string): Promise<Search> {
+  const text = wanted.trim();
+  if (!text) {
+    throw new Problem("Type a channel's name, or paste its link.", "empty");
   }
-  if (given.length > MAX_LINKS) {
+
+  const parts = [...new Set(text.split(/[\s,]+/).filter(Boolean))];
+  const refs = parts.map((link) => ({ link, ref: readChannel(link) }));
+  const key = await youtubeKey();
+
+  // A name can have several words, so only links and @names are taken apart.
+  if (refs.some(({ ref }) => ref === null)) {
+    if (/^https?:\/\/|^(?:www\.)?youtu/i.test(text)) {
+      throw new Problem(
+        "That isn't a link to a YouTube channel. Type the channel's name instead.",
+        "not_a_channel",
+      );
+    }
+    const words = text.slice(0, 100);
+    return { channels: await searchChannels(key, words), problems: [] };
+  }
+  if (refs.length > MAX_LINKS) {
     throw new Problem(
-      `That's ${given.length} channels. Add up to ${MAX_LINKS} at a time.`,
+      `That's ${refs.length} channels. Look up to ${MAX_LINKS} at a time.`,
       "too_many",
     );
   }
 
+  const result: Search = { channels: [], problems: [] };
+  for (const { link, ref } of refs) {
+    const found = await fetchChannel(key, ref!);
+    if (!found) {
+      result.problems.push(`${link}: no such channel. Try its name.`);
+    } else if (!result.channels.some(({ id }) => id === found.id)) {
+      result.channels.push(found);
+    }
+  }
+  return result;
+}
+
+/** Follow a channel. Its videos aren't saved to the library. */
+export async function followChannel({
+  id,
+  title,
+  thumbnailUrl,
+  uploadsId,
+}: FoundChannel) {
   const key = await youtubeKey();
   const db = await database();
-  const result: Followed = { added: [], already: [], problems: [] };
+  if (await db.getKey("channels", id)) return;
 
-  for (const link of given) {
-    const ref = readChannel(link);
-    if (!ref) {
-      result.problems.push(`${link}: not a link to a YouTube channel`);
-      continue;
-    }
-    const found = await fetchChannel(key, ref);
-    if (!found) {
-      result.problems.push(`${link}: no such channel. Try its @name`);
-      continue;
-    }
-    if (await db.getKey("channels", found.id)) {
-      if (!result.added.includes(found.title)) {
-        result.already.push(found.title);
-      }
-      continue;
-    }
-    const uploads = await fetchUploads(key, found.uploadsId);
-    const now = Date.now();
-    await db.put("channels", {
-      ...found,
-      ...uploads,
-      checkedAt: now,
-      problem: null,
-      seenAt: now,
-    });
-    result.added.push(found.title);
-    // One by one, so what's done stays if a later one fails.
-    changed();
-  }
-
-  return result;
+  const uploads = await fetchUploads(key, uploadsId);
+  const now = Date.now();
+  await db.put("channels", {
+    id,
+    title,
+    thumbnailUrl,
+    uploadsId,
+    ...uploads,
+    checkedAt: now,
+    problem: null,
+    seenAt: now,
+  });
+  changed();
 }
 
 /** Videos that were saved stay in the library. */

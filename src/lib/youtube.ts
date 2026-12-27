@@ -89,34 +89,104 @@ const named = (by: ChannelRef["by"], value: string) =>
 
 type ChannelItem = {
   id: string;
-  snippet: { title: string; thumbnails?: Record<string, { url: string }> };
+  snippet: {
+    title: string;
+    description?: string;
+    customUrl?: string;
+    thumbnails?: Record<string, { url: string }>;
+  };
   contentDetails?: { relatedPlaylists?: { uploads?: string } };
+  statistics?: { subscriberCount?: string; hiddenSubscriberCount?: boolean };
 };
 
-/** Look a channel up, or null if there's none. */
+/** A channel someone could follow, with what helps to recognize it. */
+export type FoundChannel = Pick<
+  Channel,
+  "id" | "title" | "thumbnailUrl" | "uploadsId"
+> & {
+  /** Its @name. */
+  handle: string | null;
+  description: string;
+  /** Missing if the channel hides it. */
+  subscribers: number | null;
+};
+
+/** Look a channel up by its link, @name or ID, or null if there's none. */
 export async function fetchChannel(
   key: string,
   { by, value }: ChannelRef,
-): Promise<Pick<
-  Channel,
-  "id" | "title" | "thumbnailUrl" | "uploadsId"
-> | null> {
+): Promise<FoundChannel | null> {
+  const [found] = await lookUpChannels(key, { [by]: value });
+  return found ?? null;
+}
+
+const MAX_FOUND = 10;
+
+/**
+ * Search channels by name, the best matches first.
+ *
+ * A free key can do this 100 times a day. Looking one up by its link or @name
+ * doesn't count toward that.
+ */
+export async function searchChannels(
+  key: string,
+  words: string,
+): Promise<FoundChannel[]> {
   const query = new URLSearchParams({
-    part: "snippet,contentDetails",
-    [by]: value,
+    part: "id",
+    type: "channel",
+    q: words,
+    maxResults: String(MAX_FOUND),
+  });
+  let ids: string[];
+  try {
+    const { items = [] } = await get<{ id: { channelId: string } }>(
+      "search",
+      query,
+      key,
+    );
+    ids = [...new Set(items.map(({ id }) => id.channelId))];
+  } catch (error) {
+    if (error instanceof Problem && error.reason === "day_limit") {
+      throw new Problem(
+        "Your YouTube key's 100 name searches for today are used up. Paste the channel's link or @name instead.",
+        "day_limit",
+      );
+    }
+    throw error;
+  }
+  if (ids.length === 0) return [];
+
+  const found = await lookUpChannels(key, { id: ids.join(",") });
+  // In the order of the search, not whatever order they came in.
+  return ids.flatMap((id) => found.find((one) => one.id === id) ?? []);
+}
+
+async function lookUpChannels(
+  key: string,
+  which: Record<string, string>,
+): Promise<FoundChannel[]> {
+  const query = new URLSearchParams({
+    part: "snippet,contentDetails,statistics",
+    ...which,
   });
   const { items = [] } = await get<ChannelItem>("channels", query, key);
-  if (items.length === 0) return null;
-
-  const [{ id, snippet, contentDetails }] = items;
-  const pictures = snippet.thumbnails ?? {};
-  return {
-    id,
-    title: snippet.title,
-    thumbnailUrl: (pictures.medium ?? pictures.default)?.url ?? null,
-    uploadsId:
-      contentDetails?.relatedPlaylists?.uploads ?? `UU${id.slice(2)}`,
-  };
+  return items.map(({ id, snippet, contentDetails, statistics }) => {
+    const pictures = snippet.thumbnails ?? {};
+    return {
+      id,
+      title: snippet.title,
+      thumbnailUrl: (pictures.medium ?? pictures.default)?.url ?? null,
+      uploadsId:
+        contentDetails?.relatedPlaylists?.uploads ?? `UU${id.slice(2)}`,
+      handle: snippet.customUrl ?? null,
+      description: snippet.description ?? "",
+      subscribers:
+        statistics?.subscriberCount && !statistics.hiddenSubscriberCount
+          ? Number(statistics.subscriberCount)
+          : null,
+    };
+  });
 }
 
 /** Up to 50 of a channel's videos, newest first. Costs 2 units of 10,000. */

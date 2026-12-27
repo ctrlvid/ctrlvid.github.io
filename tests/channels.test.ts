@@ -4,7 +4,8 @@ import { makeBackup, restoreBackup } from "../src/lib/backup";
 import {
   checkChannel,
   checkChannels,
-  followChannels,
+  findChannels,
+  followChannel,
   isNew,
   loadOlder,
   markSeen,
@@ -27,6 +28,12 @@ beforeEach(async () => {
 const channels = async () => (await database()).getAll("channels");
 const HOUR = 60 * 60 * 1000;
 
+async function follow(wanted: string) {
+  for (const channel of (await findChannels(wanted)).channels) {
+    await followChannel(channel);
+  }
+}
+
 /** YouTube with one channel, @one, which has these videos. */
 function fakeYouTube(uploads: string[], pageSize = 50) {
   const state = { uploads, failing: null as Response | null };
@@ -35,9 +42,16 @@ function fakeYouTube(uploads: string[], pageSize = 50) {
     const query = url.searchParams;
     const what = url.pathname.split("/").at(-1);
 
+    if (what === "search") {
+      const known = query.get("q") === "channel one";
+      return known
+        ? { items: [UC("two"), ID, ID].map((one) => ({ id: { channelId: one } })) }
+        : { items: [] };
+    }
     if (what === "channels") {
       const known =
-        query.get("forHandle") === "one" || query.get("id") === ID;
+        query.get("forHandle") === "one" ||
+        query.get("id")?.split(",").includes(ID);
       return known
         ? {
             items: [
@@ -45,8 +59,11 @@ function fakeYouTube(uploads: string[], pageSize = 50) {
                 id: ID,
                 snippet: {
                   title: "Channel one",
+                  description: "About it",
+                  customUrl: "@one",
                   thumbnails: { medium: { url: "https://yt3.ggpht.com/a" } },
                 },
+                statistics: { subscriberCount: "1200" },
                 contentDetails: { relatedPlaylists: { uploads: "UUone-long-enough" } },
               },
             ],
@@ -94,31 +111,70 @@ test.each([
   expect(readChannel(link)).toEqual(expected),
 );
 
+test("finds channels by name, without following them yet", async () => {
+  const { requests } = fakeYouTube([id("a")]);
+
+  expect(await findChannels("  channel one ")).toEqual({
+    channels: [
+      {
+        id: ID,
+        title: "Channel one",
+        thumbnailUrl: "https://yt3.ggpht.com/a",
+        uploadsId: "UUone-long-enough",
+        handle: "@one",
+        description: "About it",
+        subscribers: 1200,
+      },
+    ],
+    problems: [],
+  });
+  expect(await channels()).toEqual([]);
+  expect(requests.map(({ url }) => url.pathname.split("/").at(-1))).toEqual([
+    "search",
+    "channels",
+  ]);
+  expect((await findChannels("nothing like it")).channels).toEqual([]);
+});
+
+test("links and @names don't use up the day's searches", async () => {
+  const { requests } = fakeYouTube([]);
+  const found = await findChannels(`@one, ${ID} @nobody`);
+  expect(found.channels.map(({ title }) => title)).toEqual(["Channel one"]);
+  expect(found.problems).toEqual(["@nobody: no such channel. Try its name."]);
+  expect(requests.some(({ url }) => url.pathname.endsWith("/search"))).toBe(
+    false,
+  );
+});
+
+test("says what to do when a search can't be done", async () => {
+  const { state, requests } = fakeYouTube([]);
+  await expect(findChannels("  ")).rejects.toThrow("Type a channel's name");
+  await expect(
+    findChannels("https://youtu.be/dQw4w9WgXcQ"),
+  ).rejects.toThrow("isn't a link to a YouTube channel");
+  expect(requests).toEqual([]);
+  state.failing = youtubeError(403, "quotaExceeded");
+  await expect(findChannels("channel one")).rejects.toThrow("link or @name");
+});
+
 test("follows a channel once, without saving its videos", async () => {
   fakeYouTube([id("b"), id("private"), id("a")]);
+  const [found] = (await findChannels("@one")).channels;
+  await followChannel(found);
+  await followChannel(found);
 
-  expect(await followChannels("@one, @nobody nonsense")).toEqual({
-    added: ["Channel one"],
-    already: [],
-    problems: [
-      "@nobody: no such channel. Try its @name",
-      "nonsense: not a link to a YouTube channel",
-    ],
-  });
-  expect(await followChannels(ID)).toMatchObject({
-    added: [],
-    already: ["Channel one"],
-  });
-
-  const [channel] = await channels();
+  const [channel, ...others] = await channels();
+  expect(others).toEqual([]);
   expect(channel.videos.map((one) => one.id)).toEqual([id("b"), id("a")]);
+  // Only shown when choosing, so there's no need to keep it.
+  expect(channel).not.toHaveProperty("subscribers");
   expect(await (await database()).count("videos")).toBe(0);
   expect(await (await database()).count("jobs")).toBe(0);
 });
 
 test("a channel without videos is fine", async () => {
   const { state } = fakeYouTube([]);
-  await followChannels("@one");
+  await follow("@one");
   expect(await channels()).toMatchObject([{ videos: [], nextPage: null }]);
   state.failing = youtubeError(404, "playlistNotFound");
   await checkChannel(ID);
@@ -127,7 +183,7 @@ test("a channel without videos is fine", async () => {
 
 test("looks for new videos only after some hours", async () => {
   const { state, requests } = fakeYouTube([id("a")]);
-  await followChannels("@one");
+  await follow("@one");
   const before = requests.length;
 
   await checkChannels();
@@ -148,7 +204,7 @@ test("looks for new videos only after some hours", async () => {
 
 test("a failed check is explained, and keeps what's known", async () => {
   const { state, requests } = fakeYouTube([id("a")]);
-  await followChannels("@one");
+  await follow("@one");
   const db = await database();
   const [channel] = await channels();
   await db.put("channels", { ...channel, checkedAt: 0 });
@@ -177,7 +233,7 @@ test("shows older videos page by page", async () => {
     ["e", "d", "c", "b", "a"].map((name) => id(name)),
     2,
   );
-  await followChannels("@one");
+  await follow("@one");
   const names = async () =>
     (await channels())[0].videos.map((one) => one.id[0]).join("");
   expect(await names()).toBe("ed");
@@ -200,7 +256,7 @@ test("knows what's new", async () => {
   expect(isNew({ publishedAt: null }, 0)).toBe(false);
 
   fakeYouTube([id("a")]);
-  await followChannels("@one");
+  await follow("@one");
   const db = await database();
   await db.put("channels", { ...(await channels())[0], seenAt: 5 });
   await markSeen(ID);
@@ -210,7 +266,7 @@ test("knows what's new", async () => {
 test("only saved videos get an automatic transcript", async () => {
   fakeYouTube([id("a"), id("b")]);
   await setAutomatic(true);
-  await followChannels("@one");
+  await follow("@one");
   const db = await database();
   expect(await db.count("jobs")).toBe(0);
 
@@ -230,14 +286,14 @@ test("only saved videos get an automatic transcript", async () => {
 test("needs the YouTube key, and says so", async () => {
   await removeKey("youtube");
   const { requests } = fakeYouTube([]);
-  await expect(followChannels("@one")).rejects.toThrow("free YouTube key");
+  await expect(findChannels("@one")).rejects.toThrow("free YouTube key");
   await checkChannels();
   expect(requests).toEqual([]);
 });
 
 test("channels move along to another browser", async () => {
   fakeYouTube([id("a")]);
-  await followChannels("@one");
+  await follow("@one");
   const file = await makeBackup();
   expect(await restoreBackup(file)).toMatchObject({ channels: 0 });
   await unfollowChannel(ID);

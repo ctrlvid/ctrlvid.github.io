@@ -96,6 +96,12 @@ interface Schema extends DBSchema {
 }
 
 let opened: Promise<IDBPDatabase<Schema>> | undefined;
+let tellWaiting: (() => void) | undefined;
+
+/** Called if another tab keeps the library from opening. */
+export function onWaiting(listener: () => void) {
+  tellWaiting = listener;
+}
 
 export function database() {
   opened ??= openDB<Schema>("ctrlvid", 3, {
@@ -114,6 +120,11 @@ export function database() {
       if (oldVersion < 3) {
         db.createObjectStore("channels", { keyPath: "id" });
       }
+    },
+    // Another tab still has it open from before an update. Goes on by itself
+    // once that tab is closed.
+    blocked() {
+      tellWaiting?.();
     },
     // Lets another tab with a newer version of this page go ahead.
     blocking(_current, _blocked, event) {
