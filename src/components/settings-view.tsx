@@ -1,0 +1,332 @@
+"use client";
+
+import Link from "next/link";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+
+import { DownloadButton } from "@/components/download-button";
+import { RemoveButton } from "@/components/remove-button";
+import { WithLibrary } from "@/components/with-library";
+import { restoreBackup } from "@/lib/backup";
+import type { KeyName } from "@/lib/db";
+import { formatTime, plural } from "@/lib/format";
+import { removeKey, saveKey } from "@/lib/library";
+import { attempt } from "@/lib/problem";
+import { NAME } from "@/lib/site";
+import type { Library } from "@/lib/store";
+
+export const SettingsView = () => (
+  <WithLibrary>
+    {(library) => (
+      <div className="max-w-3xl">
+        <Keys library={library} />
+        <YourLibrary library={library} />
+      </div>
+    )}
+  </WithLibrary>
+);
+
+function Keys({ library: { keys } }: { library: Library }) {
+  return (
+    <section>
+      <h1 className="text-2xl font-semibold tracking-tight">Your keys</h1>
+      <p className="mt-2">
+        You can save videos, search their titles and paste transcripts without
+        any key. To have transcripts written for you, or to ask questions, you
+        need the first one.
+      </p>
+      <p className="mt-2 text-muted">
+        A key is like a password that lets {NAME} use a service for you. Each
+        is free to make, stays in this browser, and is only sent to its own
+        service.
+      </p>
+
+      <Service
+        name="gemini"
+        title="Google Gemini"
+        need="For transcripts and Ask"
+        added={keys.gemini}
+        does="Writes down what’s said in your videos, and answers your questions on the Ask page. Free up to a daily limit, then it goes on the next day."
+        note="Google gets the links of those videos, your questions, and the parts of your library that match them. With a free key, Google may use these to improve its products."
+      >
+        <li>
+          Open <Out href="https://aistudio.google.com/apikey" />, log in with
+          your Google account, and create a key.
+        </li>
+        <li>Copy the key and paste it here.</li>
+      </Service>
+
+      <Service
+        name="youtube"
+        title="YouTube"
+        need="Optional"
+        added={keys.youtube}
+        does="Adds descriptions, lengths, dates and view counts to your videos, so you can search and ask about descriptions too. Free for thousands of videos a day."
+      >
+        <li>
+          Open <Out href="https://console.cloud.google.com/projectcreate" />,
+          log in with any Google account, and create a project. Its name
+          doesn’t matter.
+        </li>
+        <li>
+          Open{" "}
+          <Out href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" />{" "}
+          and press Enable. This turns on YouTube for your project.
+        </li>
+        <li>
+          Open <Out href="https://console.cloud.google.com/apis/credentials" />
+          , press Create credentials, then API key. If you’re asked what the
+          key may be used for, choose YouTube Data API v3.
+        </li>
+        <li>Copy the key and paste it here.</li>
+      </Service>
+
+      <Service
+        name="groq"
+        title="Groq"
+        need="Optional"
+        added={keys.groq}
+        does="Answers questions on the Ask page instead of Gemini, which then only steps in when this one has reached its limit."
+        note="It gets your questions, and the parts of your library that match them."
+      >
+        <li>
+          Open <Out href="https://console.groq.com/keys" />, log in, and create
+          a key.
+        </li>
+        <li>Copy the key and paste it here.</li>
+      </Service>
+
+      {keys.gemini && (
+        <Link
+          href="/videos/"
+          className="mt-8 inline-block rounded-md bg-accent px-5 py-2.5 font-medium text-on-accent"
+        >
+          Go to your videos
+        </Link>
+      )}
+    </section>
+  );
+}
+
+function Service({
+  name,
+  title,
+  need,
+  added,
+  does,
+  note,
+  children,
+}: {
+  name: KeyName;
+  title: string;
+  need: "For transcripts and Ask" | "Optional";
+  added: boolean;
+  does: string;
+  /** What it gets to see. */
+  note?: string;
+  /** The steps to get a key. */
+  children: ReactNode;
+}) {
+  const steps = (
+    <>
+      <ol className="mt-4 list-decimal space-y-2 pl-5 marker:text-muted">
+        {children}
+      </ol>
+      <KeyForm name={name} service={title} />
+    </>
+  );
+
+  return (
+    <section
+      aria-labelledby={name}
+      className="mt-6 rounded-lg border border-line p-5"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 id={name} className="text-lg font-semibold">
+          {title}
+        </h2>
+        <span
+          role="status"
+          className={`text-sm ${added || need !== "Optional" ? "text-accent" : "text-muted"}`}
+        >
+          {added ? "Key added" : need}
+        </span>
+      </div>
+      <p className="mt-1">{does}</p>
+      {note && <p className="mt-2 text-sm text-muted">{note}</p>}
+      {added ? (
+        <div className="mt-3 flex flex-wrap items-start gap-x-4">
+          <details className="min-w-0 flex-1 basis-64">
+            <summary className="w-fit cursor-pointer py-1 text-sm text-muted hover:text-ink">
+              Use another key
+            </summary>
+            {steps}
+          </details>
+          <RemoveButton
+            title={`the ${title} key`}
+            action={() => removeKey(name)}
+          />
+        </div>
+      ) : (
+        steps
+      )}
+    </section>
+  );
+}
+
+function Out({ href }: { href: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="break-words underline"
+    >
+      {href.replace("https://", "")}
+    </a>
+  );
+}
+
+/** Takes a key for a service. Keeps what's typed if it isn't accepted. */
+function KeyForm({ name, service }: { name: KeyName; service: string }) {
+  const id = useId();
+  const [key, setKey] = useState("");
+  const [result, setResult] = useState<{ error?: string }>();
+  const [pending, startTransition] = useTransition();
+
+  function save() {
+    if (pending) return;
+    startTransition(async () => {
+      const error = await attempt(() => saveKey(name, key));
+      setResult({ error });
+      if (!error) setKey("");
+    });
+  }
+
+  return (
+    <form
+      className="mt-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <label htmlFor={id} className="text-sm font-medium">
+        Your {service} key
+      </label>
+      <div className="mt-1.5 flex flex-wrap gap-2">
+        {/* Has no name, so it can't end up in the address before this runs. */}
+        <input
+          id={id}
+          value={key}
+          onChange={(event) => setKey(event.target.value)}
+          required
+          maxLength={500}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={!!result?.error}
+          className="min-w-0 flex-1 basis-60 rounded-md border border-line bg-panel px-3 py-2 text-base"
+        />
+        <button
+          aria-disabled={pending}
+          className="rounded-md bg-accent px-4 py-2 font-medium text-on-accent aria-disabled:opacity-60"
+        >
+          {pending ? "Checking…" : "Check and save"}
+        </button>
+      </div>
+      {!pending && result && (
+        <p
+          role={result.error ? "alert" : "status"}
+          className={`mt-2 text-sm ${result.error ? "text-danger" : "text-accent"}`}
+        >
+          {result.error ?? "It works. The new key is in use."}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function YourLibrary({
+  library: { videos, changes, downloadedAt },
+}: {
+  library: Library;
+}) {
+  const section = useRef<HTMLElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [message, setMessage] = useState<string>();
+  const [error, setError] = useState<string>();
+
+  // The browser looks for #library before the library has been opened.
+  useEffect(() => {
+    if (window.location.hash === "#library") section.current?.scrollIntoView();
+  }, []);
+
+  async function restore(file: File) {
+    setMessage(undefined);
+    setError(
+      await attempt(async () => {
+        const added = await restoreBackup(await file.text());
+        setMessage(
+          added.videos + added.transcripts > 0
+            ? `Added ${plural(added.videos, "video")} and ${plural(added.transcripts, "transcript")}.`
+            : "Everything in that file is already in your library.",
+        );
+      }),
+    );
+  }
+
+  return (
+    <section ref={section} className="mt-14" id="library">
+      <h2 className="text-2xl font-semibold tracking-tight">Your library</h2>
+      <p className="mt-2 text-muted">
+        Your {videos.length > 0 ? plural(videos.length, "video") : "videos"} and
+        transcripts are kept in this browser, on this device, and nowhere else.
+        Clearing the browser’s data deletes them, and Safari may do so by
+        itself if you don’t visit for a week. A downloaded copy keeps them
+        safe, and brings them to another browser or device.
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        {videos.length > 0 && <DownloadButton />}
+        <button
+          type="button"
+          onClick={() => picker.current?.click()}
+          className="rounded-md border border-line px-4 py-2 font-medium hover:bg-panel"
+        >
+          Open a downloaded library
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          accept=".json,application/json"
+          aria-label="Downloaded library"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void restore(file);
+          }}
+        />
+      </div>
+      <p className="mt-3 text-sm text-muted">
+        {downloadedAt
+          ? `Last downloaded ${formatTime(downloadedAt)}${changes > 0 ? `, with ${plural(changes, "addition")} since` : ""}. `
+          : ""}
+        Keys aren’t part of the copy. Opening one adds to what’s here, and
+        replaces nothing.
+      </p>
+      <p role="status" className="mt-2 text-sm text-accent empty:hidden">
+        {message}
+      </p>
+      <p role="alert" className="mt-2 text-sm text-danger empty:hidden">
+        {error}
+      </p>
+    </section>
+  );
+}
