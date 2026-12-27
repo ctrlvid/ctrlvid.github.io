@@ -56,6 +56,14 @@ export type Job = {
   busyUntil: number | null;
 };
 
+/** A group of videos. One video can be in several. */
+export type Collection = {
+  id: string;
+  name: string;
+  /** In the order they were put in. */
+  videoIds: string[];
+};
+
 export type KeyName = "youtube" | "gemini" | "groq";
 export type Keys = Partial<Record<KeyName, string>>;
 
@@ -64,17 +72,25 @@ interface Schema extends DBSchema {
   transcripts: { key: string; value: Transcript };
   jobs: { key: string; value: Job };
   settings: { key: string; value: unknown };
+  collections: { key: string; value: Collection };
 }
 
 let opened: Promise<IDBPDatabase<Schema>> | undefined;
 
 export function database() {
-  opened ??= openDB<Schema>("ctrlvid", 1, {
-    upgrade(db) {
-      db.createObjectStore("videos", { keyPath: "id" });
-      db.createObjectStore("transcripts", { keyPath: "videoId" });
-      db.createObjectStore("jobs", { keyPath: "videoId" });
-      db.createObjectStore("settings");
+  opened ??= openDB<Schema>("ctrlvid", 2, {
+    // Each step adds to what the one before it made, so older libraries are
+    // kept. Never change a step that people may already have: add another.
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) {
+        db.createObjectStore("videos", { keyPath: "id" });
+        db.createObjectStore("transcripts", { keyPath: "videoId" });
+        db.createObjectStore("jobs", { keyPath: "videoId" });
+        db.createObjectStore("settings");
+      }
+      if (oldVersion < 2) {
+        db.createObjectStore("collections", { keyPath: "id" });
+      }
     },
     // Lets another tab with a newer version of this page go ahead.
     blocking(_current, _blocked, event) {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useState, useTransition } from "react";
 
+import { CollectionPicker } from "@/components/collection-picker";
 import { DownloadButton } from "@/components/download-button";
 import { RemoveButton } from "@/components/remove-button";
 import { LibraryTranscripts } from "@/components/transcript-status";
@@ -59,6 +60,7 @@ function Videos({ library }: { library: Library }) {
       <VideoGrid>
         {videos.slice(0, shown).map((video) => (
           <VideoCard key={video.id} video={video}>
+            <CollectionPicker video={video} collections={library.collections} />
             <RemoveButton
               title={video.title}
               note={

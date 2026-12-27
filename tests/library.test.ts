@@ -4,14 +4,20 @@ import { makeBackup, readBackup, restoreBackup } from "../src/lib/backup";
 import { database, getKeys, type Job } from "../src/lib/db";
 import {
   addVideos,
+  createCollection,
+  deleteCollection,
   deleteTranscript,
+  getAutomatic,
   refreshOldVideos,
   removeKey,
   removeVideo,
+  renameCollection,
   requestAllTranscripts,
   requestTranscript,
   saveKey,
   saveTranscript,
+  setAutomatic,
+  setInCollection,
   stopAllTranscripts,
   stopTranscript,
 } from "../src/lib/library";
@@ -20,7 +26,7 @@ import { fakeInternet, id, item, refused, video, youtubeError } from "./helpers"
 
 beforeEach(async () => {
   const db = await database();
-  for (const store of ["videos", "transcripts", "jobs", "settings"] as const) {
+  for (const store of db.objectStoreNames) {
     await db.clear(store);
   }
   await db.put("settings", { youtube: "y-key", gemini: "g-key" }, "keys");
@@ -394,10 +400,18 @@ test("a library can be moved to another browser, without the keys", async () => 
 
   await removeVideo(id("one"));
   await saveTranscript(id("two"), "Mine");
-  expect(await restoreBackup(file)).toEqual({ videos: 1, transcripts: 1 });
+  expect(await restoreBackup(file)).toEqual({
+    videos: 1,
+    transcripts: 1,
+    collections: 0,
+  });
   expect(await passages("one")).toHaveLength(2);
   expect(await passages("two")).toEqual([{ start: null, text: "Mine" }]);
-  expect(await restoreBackup(file)).toEqual({ videos: 0, transcripts: 0 });
+  expect(await restoreBackup(file)).toEqual({
+    videos: 0,
+    transcripts: 0,
+    collections: 0,
+  });
 });
 
 test("files are checked before anything is taken from them", () => {
@@ -435,4 +449,108 @@ test("files are checked before anything is taken from them", () => {
   expect(() =>
     readBackup(JSON.stringify({ ...file, version: 2 })),
   ).toThrow("newer");
+});
+
+const collections = async () =>
+  (await (await database()).getAll("collections"))
+    .map(({ name, videoIds }) => [name, videoIds] as const)
+    .sort();
+
+test("videos can be put in collections and taken out", async () => {
+  await save(video("one"), video("two"));
+  const study = await createCollection("  Study   time ", id("one"));
+  const food = await createCollection("Food");
+  await setInCollection(study, id("two"), true);
+  await setInCollection(study, id("two"), true);
+  await setInCollection(food, id("one"), true);
+  expect(await collections()).toEqual([
+    ["Food", [id("one")]],
+    ["Study time", [id("one"), id("two")]],
+  ]);
+
+  await setInCollection(study, id("one"), false);
+  await removeVideo(id("two"));
+  expect(await collections()).toEqual([
+    ["Food", [id("one")]],
+    ["Study time", []],
+  ]);
+
+  await deleteCollection(food);
+  expect(await (await database()).count("videos")).toBe(1);
+  // Gone in the meantime, for example in another tab.
+  await setInCollection(food, id("one"), true);
+  await renameCollection(food, "Other");
+  expect(await collections()).toEqual([["Study time", []]]);
+});
+
+test("collections need names that can be told apart", async () => {
+  const food = await createCollection("Food");
+  const other = await createCollection("Other");
+  await expect(createCollection("  ")).rejects.toThrow("a name");
+  await expect(createCollection("fOOD")).rejects.toThrow("already have");
+  await expect(renameCollection(other, "food")).rejects.toThrow("already");
+  await renameCollection(food, "FOOD");
+  expect((await collections()).map(([name]) => name)).toEqual([
+    "FOOD",
+    "Other",
+  ]);
+});
+
+test("new videos only get a transcript by themselves if that's on", async () => {
+  fakeInternet((url) => ({
+    items: url.searchParams
+      .get("id")!
+      .split(",")
+      .map((one) =>
+        item(
+          one,
+          one === id("live") ? { contentDetails: { duration: "P0D" } } : {},
+          one === id("song") ? { categoryId: "10" } : {},
+        ),
+      ),
+  }));
+  expect(await getAutomatic()).toBe(false);
+  await addVideos(id("before"));
+  expect(await jobs()).toEqual([]);
+
+  await setAutomatic(true);
+  await addVideos([id("new"), id("song"), id("live"), id("before")].join(" "));
+  expect((await jobs()).map(({ videoId }) => videoId)).toEqual([id("new")]);
+
+  await setAutomatic(false);
+  await addVideos(id("later"));
+  expect(await jobs()).toHaveLength(1);
+
+  // It can't work without the key, so nothing should wait for it.
+  await setAutomatic(true);
+  await removeKey("gemini");
+  await addVideos(id("nokey"));
+  expect(await jobs()).toHaveLength(1);
+});
+
+test("collections move along to another browser", async () => {
+  await save(video("one"), video("two"));
+  const food = await createCollection("Food", id("one"));
+  await createCollection("Study", id("two"));
+  const file = await makeBackup();
+
+  await deleteCollection(food);
+  await createCollection("food", id("two"));
+  expect(await restoreBackup(file)).toMatchObject({ collections: 0 });
+  expect(await collections()).toEqual([
+    ["Study", [id("two")]],
+    ["food", [id("two"), id("one")]],
+  ]);
+
+  const strange = JSON.parse(file);
+  strange.collections = [
+    { id: "x", name: "New", videoIds: [id("one"), id("gone"), 7] },
+    { id: "y", name: "", videoIds: [] },
+    { id: "z", name: "No list" },
+    null,
+  ];
+  expect(await restoreBackup(JSON.stringify(strange))).toMatchObject({
+    collections: 1,
+  });
+  expect(await collections()).toContainEqual(["New", [id("one")]]);
 });

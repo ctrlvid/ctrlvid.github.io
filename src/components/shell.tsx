@@ -11,6 +11,7 @@ import { NAME } from "@/lib/site";
 
 const sections = [
   { name: "Videos", href: "/videos/" },
+  { name: "Collections", href: "/collections/" },
   { name: "Search", href: "/search/" },
   { name: "Ask", href: "/ask/" },
   { name: "Settings", href: "/settings/" },
@@ -35,7 +36,7 @@ export function Shell({ children }: { children: ReactNode }) {
           >
             {NAME}
           </Link>
-          <nav aria-label="Main" className="flex flex-wrap gap-x-4">
+          <nav aria-label="Main" className="flex flex-wrap gap-x-3 text-sm sm:gap-x-4 sm:text-base">
             {sections.map(({ name, href }) => (
               <Link
                 key={name}

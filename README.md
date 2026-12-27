@@ -7,7 +7,7 @@ install, no account, no server.
 ![The front page, with a search for "coffee" that marks the moments it's said in three videos](docs/front-page.png)
 
 There's also **CtrlVid Offline**, which you install on your own computer. It does
-more: it follows channels, has collections, and searches by meaning.
+more: it follows channels, searches by meaning, and works with the page closed.
 
 - **[Use it](#use-it)** if you just want to try it.
 - **[How it works](#how-it-works)** if you're curious.
@@ -33,7 +33,7 @@ A key is like a password that lets the app use a service in your name.
 
 | What you can do | Key |
 | --- | --- |
-| Save videos, search titles and channels, paste transcripts | **None** |
+| Save videos, sort them into collections, search titles and channels, paste transcripts | **None** |
 | Have transcripts written for you, and ask questions | **Gemini**, free with a daily limit |
 | Search descriptions too, and see lengths and dates | YouTube, free, if you like |
 | Ask more questions, a little faster | Groq, free with a limit, if you like |
@@ -46,6 +46,8 @@ The Settings page shows how to make each one, step by step.
   it**, so use **Download my library** in Settings now and then.
 - Transcripts are only written while the page is open. Close it, and they go on
   the next time.
+- You choose which videos get a transcript. In Settings you can have every new
+  one get it by itself.
 - The AI can mishear words and get answers wrong. Every answer links to the
   moments it comes from, so you can check.
 
@@ -212,7 +214,7 @@ page, and run `npm test`.
 | Let answers be longer | `INSTRUCTIONS` in [`ask.ts`](src/lib/ask.ts) | 🌿 |
 | Sort the Videos page by title | [`videos-view.tsx`](src/components/videos-view.tsx) | 🌿 |
 | Understand ß and ü when searching | `matcher` in [`words.ts`](src/lib/words.ts) | 🌳 |
-| Put videos in collections | a new store in [`db.ts`](src/lib/db.ts) | 🌳 |
+| Add your own notes to a video | a new store in [`db.ts`](src/lib/db.ts), like `collections` | 🌳 |
 
 Broke a test? Good: read what it expected. It's telling you about a case you
 hadn't thought of.

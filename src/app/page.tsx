@@ -21,7 +21,7 @@ const STEPS = [
 
 const KEYS = [
   {
-    can: "Save videos, search titles and channels, paste transcripts and search them",
+    can: "Save videos, sort them into collections, search titles and channels, paste transcripts and search them",
     key: "No key",
     limit: "No limit",
   },

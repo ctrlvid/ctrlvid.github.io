@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useState, useTransition } from "react";
 
+import { CollectionSelect } from "@/components/collection-select";
 import { WithLibrary } from "@/components/with-library";
 import { link } from "@/lib/address";
 import { services, writer } from "@/lib/ai";
@@ -44,8 +45,17 @@ export const AskView = () => (
 
 type Asked = { question: string; where: AskIn; answer: Answer };
 
-function Ask({ library: { videos, keys } }: { library: Library }) {
+function Ask({
+  library: { videos: all, collections, keys },
+}: {
+  library: Library;
+}) {
   const id = useId();
+  const [chosen, setChosen] = useState("");
+  const collection = collections.find((one) => one.id === chosen);
+  const videos = collection
+    ? all.filter((one) => one.collectionIds.includes(collection.id))
+    : all;
   const transcripts = useTranscripts();
   const hasTranscripts = videos.some((video) => video.hasTranscript);
   const [question, setQuestion] = useState("");
@@ -75,7 +85,9 @@ function Ask({ library: { videos, keys } }: { library: Library }) {
             wanted,
             where,
             videos,
-            transcripts,
+            transcripts.filter(({ videoId }) =>
+              videos.some((video) => video.id === videoId),
+            ),
             writer(await getKeys()),
           );
           setAsked({ question: wanted, where, answer });
@@ -127,11 +139,16 @@ function Ask({ library: { videos, keys } }: { library: Library }) {
               {name}
             </label>
           ))}
+          <CollectionSelect
+            collections={collections}
+            value={collection?.id ?? ""}
+            onChange={setChosen}
+          />
         </fieldset>
       </form>
       <p className="mt-1 text-sm text-muted">
         {where === "transcripts" && !hasTranscripts
-          ? "You have no transcripts yet. Get them on the Videos page."
+          ? `${collection ? "This collection has" : "You have"} no transcripts yet. Get them on the Videos page.`
           : CHOICES.find(({ value }) => value === where)?.hint}
       </p>
       <div role="status" className="mt-8 max-w-3xl">

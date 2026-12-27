@@ -13,7 +13,7 @@ import {
   type Transcript,
   type Video,
 } from "./db";
-import { canTranscribe } from "./library";
+import { canTranscribe, getAutomatic } from "./library";
 import { explain } from "./problem";
 
 export type JobView = {
@@ -27,13 +27,27 @@ export type SavedVideo = Video & {
   hasTranscript: boolean;
   /** Set while waiting for a transcript, or if that failed. */
   job: JobView | null;
+  /** The collections it's in. */
+  collectionIds: string[];
+};
+
+export type CollectionView = {
+  id: string;
+  name: string;
+  /** How many videos it has. */
+  size: number;
+  thumbnailUrl: string | null;
 };
 
 export type Library = {
   /** Newest additions first. */
   videos: SavedVideo[];
+  /** By name. */
+  collections: CollectionView[];
   /** Which keys there are. */
   keys: Record<KeyName, boolean>;
+  /** Whether new videos get a transcript without asking for it. */
+  automatic: boolean;
   /** Videos that could get a transcript and aren't waiting for one. */
   missing: number;
   /** How much isn't in the last download yet. */
@@ -62,7 +76,9 @@ async function load() {
     } catch (error) {
       state = {
         problem:
-          typeof indexedDB === "undefined" || error instanceof DOMException
+          error instanceof DOMException && error.name === "VersionError"
+            ? "This page is from before an update. Reload it to go on."
+            : typeof indexedDB === "undefined" || error instanceof DOMException
             ? "This browser doesn't let CtrlVid keep a library. Private windows often don't: try a normal one."
             : explain(error),
       };
@@ -74,11 +90,22 @@ async function load() {
 
 async function read(): Promise<Library> {
   const db = await database();
-  const [videos, done, jobs, keys, changes, downloadedAt] = await Promise.all([
+  const [
+    videos,
+    done,
+    jobs,
+    collections,
+    keys,
+    automatic,
+    changes,
+    downloadedAt,
+  ] = await Promise.all([
     db.getAll("videos"),
     db.getAllKeys("transcripts"),
     db.getAll("jobs"),
+    db.getAll("collections"),
     getKeys(),
+    getAutomatic(),
     db.get("settings", "changes"),
     db.get("settings", "downloadedAt"),
   ]);
@@ -91,12 +118,28 @@ async function read(): Promise<Library> {
         ...video,
         hasTranscript: hasTranscript.has(video.id),
         job: job ? view(job) : null,
+        collectionIds: collections
+          .filter(({ videoIds }) => videoIds.includes(video.id))
+          .map(({ id }) => id),
       };
     })
     .sort((a, b) => b.savedAt - a.savedAt);
 
   return {
     videos: saved,
+    collections: collections
+      .map(({ id, name }) => {
+        const inside = saved.filter((one) => one.collectionIds.includes(id));
+        return {
+          id,
+          name,
+          size: inside.length,
+          thumbnailUrl:
+            inside.find((one) => one.thumbnailUrl)?.thumbnailUrl ?? null,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    automatic,
     keys: {
       youtube: !!keys.youtube,
       gemini: !!keys.gemini,

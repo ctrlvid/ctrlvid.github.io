@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useDeferredValue, useMemo, useState } from "react";
 
+import { CollectionPicker } from "@/components/collection-picker";
+import { CollectionSelect } from "@/components/collection-select";
 import { VideoCard, VideoGrid } from "@/components/video-card";
 import { WithLibrary } from "@/components/with-library";
 import { setAddress, useAddress } from "@/lib/address";
@@ -23,7 +25,18 @@ export const SearchView = () => (
 
 function Search({ library }: { library: Library }) {
   // In the address, so that going back, or a reload, finds the same search.
-  const query = useAddress().get("q")?.slice(0, 200) ?? "";
+  const address = useAddress();
+  const query = address.get("q")?.slice(0, 200) ?? "";
+  const where = library.collections.find(
+    ({ id }) => id === address.get("in"),
+  );
+  const videos = useMemo(
+    () =>
+      where
+        ? library.videos.filter((one) => one.collectionIds.includes(where.id))
+        : library.videos,
+    [library.videos, where],
+  );
   const [sort, setSort] = useState<Sort>("relevance");
   const transcripts = useTranscripts();
   // Typing goes first, and the results follow as fast as they can.
@@ -31,9 +44,9 @@ function Search({ library }: { library: Library }) {
   const results = useMemo(
     () =>
       wanted && transcripts
-        ? search(wanted, library.videos, transcripts, sort)
+        ? search(wanted, videos, transcripts, sort)
         : null,
-    [wanted, transcripts, library.videos, sort],
+    [wanted, transcripts, videos, sort],
   );
 
   return (
@@ -47,7 +60,7 @@ function Search({ library }: { library: Library }) {
           type="search"
           value={query}
           onChange={(event) =>
-            setAddress(event.target.value ? { q: event.target.value } : {})
+            setAddress({ q: event.target.value, in: where?.id ?? "" })
           }
           maxLength={200}
           autoFocus
@@ -55,26 +68,34 @@ function Search({ library }: { library: Library }) {
           placeholder="Words from a title, or something that was said"
           className="mt-1.5 block w-full rounded-md border border-line bg-panel px-3 py-2.5 text-base placeholder:text-muted"
         />
-        <label className="mt-3 flex items-center gap-2 text-sm">
-          Sort by
-          <select
-            value={sort}
-            onChange={(event) => setSort(event.target.value as Sort)}
-            className="rounded-md border border-line bg-panel px-2 py-1.5"
-          >
-            {SORTS.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+          <CollectionSelect
+            collections={library.collections}
+            value={where?.id ?? ""}
+            onChange={(id) => setAddress({ q: query, in: id })}
+          />
+          <label className="flex items-center gap-2">
+            Sort by
+            <select
+              value={sort}
+              onChange={(event) => setSort(event.target.value as Sort)}
+              className="rounded-md border border-line bg-panel px-2 py-1.5"
+            >
+              {SORTS.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
       {results ? (
         <Found
           // Back to the first ones for every search.
-          key={`${wanted} ${sort}`}
+          key={`${wanted} ${sort} ${where?.id}`}
           query={wanted}
+          where={where?.name}
           results={results}
           library={library}
         />
@@ -95,10 +116,13 @@ function Search({ library }: { library: Library }) {
 
 function Found({
   query,
+  where,
   results: { terms, corrected, hits },
   library,
 }: {
   query: string;
+  /** The collection searched, if not everything. */
+  where?: string;
   results: Results;
   library: Library;
 }) {
@@ -114,11 +138,13 @@ function Found({
         {hits.length === 0
           ? `No videos match “${query}”`
           : `${plural(hits.length, "video")} for “${corrected ?? query}”`}
+        {where && ` in ${where}`}
       </h1>
       {hits.length === 0 && (
         <p className="mt-1 text-muted">
           Every word has to appear in the title, description, channel name or
-          transcript. Try fewer or different words, or{" "}
+          transcript. Try fewer or different words,{" "}
+          {where && "search all videos, "}or{" "}
           <Link href="/ask/" className="underline">
             ask a question
           </Link>
@@ -137,7 +163,12 @@ function Found({
             video={saved.get(hit.video.id)!}
             terms={terms}
             hit={hit}
-          />
+          >
+            <CollectionPicker
+              video={saved.get(hit.video.id)!}
+              collections={library.collections}
+            />
+          </VideoCard>
         ))}
       </VideoGrid>
       {hits.length > shown && (

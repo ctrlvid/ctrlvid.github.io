@@ -3,6 +3,7 @@
 import { checkGroqKey } from "./ai";
 import {
   changed,
+  type Collection,
   database,
   getKeys,
   type Job,
@@ -21,6 +22,9 @@ const REFRESH_AFTER = 25 * DAY;
 const MAX_LINKS = 500;
 /** "Me at the zoo". Looking it up costs 1 of the day's 10,000 units. */
 const KNOWN_VIDEO = "jNQXAC9IVRw";
+
+const AUTOMATIC = "automaticTranscripts";
+const MAX_NAME = 120;
 
 export type Added = {
   added: number;
@@ -46,16 +50,18 @@ export async function addVideos(links: string): Promise<Added> {
     .filter(({ id }) => id === null)
     .map(({ link }) => `${link}: not a YouTube video link`);
   const ids = [...new Set(read.flatMap(({ id }) => id ?? []))];
-  const { youtube } = await getKeys();
+  const { youtube, gemini } = await getKeys();
   const found = youtube
     ? await fetchVideos(youtube, ids)
     : await fetchTitles(ids);
 
   const tx = (await database()).transaction(
-    ["videos", "settings"],
+    ["videos", "jobs", "settings"],
     "readwrite",
   );
   const videos = tx.objectStore("videos");
+  const automatic =
+    !!gemini && (await tx.objectStore("settings").get(AUTOMATIC)) === true;
   let added = 0;
   let already = 0;
 
@@ -69,8 +75,14 @@ export async function addVideos(links: string): Promise<Added> {
       continue;
     }
     const existing = await videos.get(id);
-    if (existing) already++;
-    else added++;
+    if (existing) {
+      already++;
+    } else {
+      added++;
+      if (automatic && canTranscribe(video) && !video.isMusic) {
+        await tx.objectStore("jobs").put(newJob(id));
+      }
+    }
     await videos.put({
       // Without a key less is known than there may already be.
       ...(existing && video.titleOnly ? existing : video),
@@ -96,16 +108,107 @@ async function keepSafe() {
 
 export async function removeVideo(id: string) {
   const tx = (await database()).transaction(
-    ["videos", "transcripts", "jobs"],
+    ["videos", "transcripts", "jobs", "collections"],
     "readwrite",
   );
-  await Promise.all([
-    tx.objectStore("videos").delete(id),
-    tx.objectStore("transcripts").delete(id),
-    tx.objectStore("jobs").delete(id),
-    tx.done,
-  ]);
+  await tx.objectStore("videos").delete(id);
+  await tx.objectStore("transcripts").delete(id);
+  await tx.objectStore("jobs").delete(id);
+  const collections = tx.objectStore("collections");
+  for (const one of await collections.getAll()) {
+    if (one.videoIds.includes(id)) await collections.put(without(one, id));
+  }
+  await tx.done;
   changed(true);
+}
+
+const without = (collection: Collection, videoId: string): Collection => ({
+  ...collection,
+  videoIds: collection.videoIds.filter((one) => one !== videoId),
+});
+
+/** Make a collection, and put a video in it if one is given. */
+export async function createCollection(name: string, videoId?: string) {
+  const tx = (await database()).transaction(
+    ["collections", "settings"],
+    "readwrite",
+  );
+  const collections = tx.objectStore("collections");
+  const id = crypto.randomUUID();
+  await collections.put({
+    id,
+    name: checkName(name, await collections.getAll()),
+    videoIds: videoId ? [videoId] : [],
+  });
+  await countChanges(tx.objectStore("settings"), 1);
+  await tx.done;
+  changed();
+  return id;
+}
+
+export async function renameCollection(id: string, name: string) {
+  const tx = (await database()).transaction("collections", "readwrite");
+  const all = await tx.store.getAll();
+  const collection = all.find((one) => one.id === id);
+  if (collection) {
+    const others = all.filter((one) => one.id !== id);
+    await tx.store.put({ ...collection, name: checkName(name, others) });
+  }
+  await tx.done;
+  changed();
+}
+
+/** Two with the same name couldn't be told apart. */
+function checkName(name: string, others: Collection[]): string {
+  const wanted = name.trim().replace(/\s+/g, " ").slice(0, MAX_NAME);
+  if (!wanted) throw new Problem("Give the collection a name.", "empty");
+
+  const same = others.find(
+    (one) => one.name.toLowerCase() === wanted.toLowerCase(),
+  );
+  if (same) {
+    throw new Problem(
+      `You already have a collection called “${same.name}”.`,
+      "taken",
+    );
+  }
+  return wanted;
+}
+
+/** The videos in it stay in the library. */
+export async function deleteCollection(id: string) {
+  await (await database()).delete("collections", id);
+  changed();
+}
+
+/** Put a video in a collection, or take it out. */
+export async function setInCollection(
+  id: string,
+  videoId: string,
+  isIn: boolean,
+) {
+  const tx = (await database()).transaction("collections", "readwrite");
+  const collection = await tx.store.get(id);
+  if (collection && collection.videoIds.includes(videoId) !== isIn) {
+    await tx.store.put(
+      isIn
+        ? { ...collection, videoIds: [...collection.videoIds, videoId] }
+        : without(collection, videoId),
+    );
+  }
+  await tx.done;
+  changed();
+}
+
+/** Whether new videos get a transcript without asking for it. */
+export async function getAutomatic(): Promise<boolean> {
+  return (await (await database()).get("settings", AUTOMATIC)) === true;
+}
+
+/** Only for videos added from now on. */
+export async function setAutomatic(on: boolean) {
+  await (await database()).put("settings", on, AUTOMATIC);
+  changed();
 }
 
 /** Update what's known about videos before it gets too old, or add to it. */
