@@ -4,6 +4,8 @@
 search what was said in them, and ask questions about them. It all runs in your
 browser: no account, and no server that gets your library.
 
+**[Open CtrlVid](https://ctrlvid.github.io)**: there's nothing to install.
+
 ![The front page, with a search for "coffee" that marks the moments it's said in three videos](docs/front-page.png)
 
 There's also **[CtrlVid Offline](https://github.com/heyanantsingh/ctrlvid-offline)**, which you install on your own computer. It does
@@ -15,6 +17,11 @@ more: it searches by meaning, and works with the page closed.
   change it.
 
 ## Use it
+
+Open **[ctrlvid.github.io](https://ctrlvid.github.io)**. Your library stays in the browser
+you open it in, so use the same one next time.
+
+### Or run it yourself
 
 You need [Node.js](https://nodejs.org) 22.12 or newer. Download this project
 (the green **Code** button, then **Download ZIP**), open a terminal in its
@@ -46,7 +53,7 @@ The Settings page shows how to make each one, step by step.
   their AI.
 - Each key is a deal between you and that service. Google's terms say Gemini is
   for professional or business purposes and not for consumer use, and Groq's say
-  something similar. They don't say what that means for a tool you run yourself
+  something similar. They don't say what that means for a tool you use
   with your own key, so [read](https://aistudio.google.com/docs/terms)
   [them](https://console.groq.com/docs/legal/services-agreement) and decide.
 - With a free Gemini key, Google may use what you send to improve its products,
@@ -255,6 +262,10 @@ hadn't thought of.
 | **Static site** | A website made of plain files, with no program behind it |
 
 ## Put it online
+
+This project's own site goes online by itself: each change to `main` is checked
+first, then published by [`website.yml`](.github/workflows/website.yml). To put
+up a copy of your own:
 
 ```bash
 npm run build

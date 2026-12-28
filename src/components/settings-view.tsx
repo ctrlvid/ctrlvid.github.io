@@ -230,6 +230,21 @@ function KeyForm({ name, service }: { name: KeyName; service: string }) {
       <label htmlFor={id} className="text-sm font-medium">
         Your {service} key
       </label>
+      {name === "gemini" && (
+        // Google only allows paid keys in apps offered to people there.
+        <label className="mt-2 mb-3 flex cursor-pointer items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            required
+            className="mt-0.5 size-4 shrink-0 accent-accent"
+          />
+          <span>
+            I’m not in the EU, Norway, Iceland, Liechtenstein, Switzerland or
+            the UK, or billing is turned on for this key’s project. Google asks
+            for that there.
+          </span>
+        </label>
+      )}
       <div className="mt-1.5 flex flex-wrap gap-2">
         {/* Has no name, so it can't end up in the address before this runs. */}
         <input

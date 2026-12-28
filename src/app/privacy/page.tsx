@@ -33,9 +33,12 @@ export default function PrivacyPage() {
           </p>
           <p>
             {NAME} has no server, no accounts, no cookies, no ads and nothing
-            that counts visits. Whoever hosts this website may keep the usual
-            records of visits, such as internet addresses, but never gets your
-            library or keys.
+            that counts visits. Whoever hosts this website, such as{" "}
+            <Out href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">
+              GitHub
+            </Out>
+            , may keep the usual records of visits, such as internet addresses,
+            but never gets your library or keys.
           </p>
         </Part>
 
