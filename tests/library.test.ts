@@ -6,6 +6,7 @@ import {
   addVideos,
   createCollection,
   deleteCollection,
+  deleteEverything,
   deleteTranscript,
   getAutomatic,
   refreshOldVideos,
@@ -575,4 +576,16 @@ test("collections move along to another browser", async () => {
     collections: 1,
   });
   expect(await collections()).toContainEqual(["New", [id("one")]]);
+});
+
+test("deletes everything", async () => {
+  const db = await database();
+  await db.put("videos", video("one"));
+  await requestTranscript(id("one"));
+  await createCollection("Mine", id("one"));
+  await deleteEverything();
+  for (const store of db.objectStoreNames) {
+    expect(await db.count(store)).toBe(0);
+  }
+  expect(await getKeys()).toEqual({});
 });

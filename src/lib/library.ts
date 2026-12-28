@@ -442,6 +442,16 @@ export async function saveKey(name: KeyName, value: string) {
   }
 }
 
+/** Delete the whole library, the keys and every choice made. */
+export async function deleteEverything() {
+  const db = await database();
+  const stores = [...db.objectStoreNames];
+  const tx = db.transaction(stores, "readwrite");
+  await Promise.all(stores.map((name) => tx.objectStore(name).clear()));
+  await tx.done;
+  changed(true);
+}
+
 async function checkYouTubeKey(key: string) {
   try {
     await fetchVideos(key, [KNOWN_VIDEO]);

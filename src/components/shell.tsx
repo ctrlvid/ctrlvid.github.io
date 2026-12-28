@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect } from "react";
 
+import { Agreement } from "@/components/agreement";
+import { Credit } from "@/components/credit";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { checkChannels } from "@/lib/channels";
 import { refreshOldVideos } from "@/lib/library";
@@ -19,7 +21,13 @@ const sections = [
 ];
 
 /** Around every page of the app. Stays when going from one to another. */
-export function Shell({ children }: { children: ReactNode }) {
+export const Shell = ({ children }: { children: ReactNode }) => (
+  <Agreement>
+    <App>{children}</App>
+  </Agreement>
+);
+
+function App({ children }: { children: ReactNode }) {
   const path = usePathname();
 
   useEffect(() => {
@@ -69,6 +77,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main>{children}</main>
+      <Credit />
     </div>
   );
 }

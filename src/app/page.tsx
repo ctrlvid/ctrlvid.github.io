@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { Credit } from "@/components/credit";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TrySearch } from "@/components/try-search";
 import { NAME } from "@/lib/site";
@@ -36,7 +37,7 @@ const KEYS = [
     limit: "Thousands of videos a day",
   },
   {
-    can: "Ask more questions, a little faster",
+    can: "Go on asking when Gemini has no room",
     key: "Groq key, if you like",
     limit: "A daily limit",
   },
@@ -147,17 +148,15 @@ export default function FrontPage() {
             <p>
               Some services get what they need: YouTube is asked about the
               videos you save. With your key, Google gets the links of those
-              you want written down, and Google or Groq your questions with the
-              parts of your library that match. With a free key, Google may use
-              that to improve its products.
+              you want written down, and your questions with the transcripts or
+              descriptions needed to answer them. With a free key, Google may
+              use that to improve its products.
             </p>
           </div>
         </section>
       </main>
 
-      <footer className="mt-24 border-t border-line pt-5 text-sm text-muted">
-        {NAME} is independent, and isn’t made or endorsed by YouTube or Google.
-      </footer>
+      <Credit />
     </div>
   );
 }

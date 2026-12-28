@@ -1,12 +1,12 @@
 # CtrlVid Web
 
-**Ctrl+F for your videos: find the moment they said it.** Save YouTube videos, search what was said in
-them, and ask questions about them. It all runs in your browser: nothing to
-install, no account, no server.
+**Ctrl+F for your videos: find the moment they said it.** Save YouTube videos,
+search what was said in them, and ask questions about them. It all runs in your
+browser: no account, and no server that gets your library.
 
 ![The front page, with a search for "coffee" that marks the moments it's said in three videos](docs/front-page.png)
 
-There's also **CtrlVid Offline**, which you install on your own computer. It does
+There's also **[CtrlVid Offline](https://github.com/heyanantsingh/ctrlvid-offline)**, which you install on your own computer. It does
 more: it searches by meaning, and works with the page closed.
 
 - **[Use it](#use-it)** if you just want to try it.
@@ -39,6 +39,22 @@ A key is like a password that lets the app use a service in your name.
 | Go on asking when Gemini has no room | Groq, free with a limit, if you like |
 
 The Settings page shows how to make each one, step by step.
+
+### Before you use it
+
+- **You have to be 18 or older**, as Google and Groq ask of anyone who uses
+  their AI.
+- Each key is a deal between you and that service. Google's terms say Gemini is
+  for professional or business purposes and not for consumer use, and Groq's say
+  something similar. They don't say what that means for a tool you run yourself
+  with your own key, so [read](https://aistudio.google.com/docs/terms)
+  [them](https://console.groq.com/docs/legal/services-agreement) and decide.
+- With a free Gemini key, Google may use what you send to improve its products,
+  and people may read it. Keep private things out of it.
+- By using it you agree to
+  [YouTube's Terms of Service](https://www.youtube.com/t/terms).
+
+The app shows all of this before you start, and has a page about privacy.
 
 ### Good to know
 
@@ -248,9 +264,13 @@ This makes the whole site in `out/`, about 1 MB. Any web host can serve it. If
 it lives in a folder of a site, as on GitHub Pages, build it with
 `BASE_PATH=/that-folder npm run build`.
 
-Before others use it, read
-[YouTube's rules for apps](https://developers.google.com/youtube/terms/developer-policies)
-and [Google's terms for Gemini](https://aistudio.google.com/docs/terms).
+You'd then be the one offering an app, so read the rules first:
+[YouTube's](https://developers.google.com/youtube/terms/developer-policies) and
+[Google's for Gemini](https://aistudio.google.com/docs/terms). Among other
+things, an app offered to people in the EU, Norway, Iceland, Liechtenstein,
+Switzerland or the UK may only use Gemini with a paid key. Check that the
+privacy page is true for your copy, and change `SOURCE` in
+[`site.ts`](src/lib/site.ts) to where yours is.
 
 ## Check your changes
 

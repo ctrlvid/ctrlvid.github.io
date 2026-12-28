@@ -13,11 +13,13 @@ import {
 import { DownloadButton } from "@/components/download-button";
 import { RemoveButton } from "@/components/remove-button";
 import { WithLibrary } from "@/components/with-library";
+import { startAnew } from "@/lib/agreement";
 import { restoreBackup, type Restored } from "@/lib/backup";
 import { checkChannels } from "@/lib/channels";
 import type { HindiLetters, KeyName } from "@/lib/db";
 import { formatTime, plural } from "@/lib/format";
 import {
+  deleteEverything,
   removeKey,
   saveKey,
   setAutomatic,
@@ -449,6 +451,22 @@ function YourLibrary({
         Keys aren’t part of the copy. Opening one adds to what’s here, and
         replaces nothing.
       </p>
+      <h3 className="mt-8 font-semibold">Delete everything</h3>
+      <p className="mt-1 text-muted">
+        Your videos, transcripts, collections, channels, keys and settings. It’s
+        gone right away and can’t be brought back.
+      </p>
+      <div className="mt-1 -ml-1.5">
+        <RemoveButton
+          title="everything"
+          verb="Delete"
+          note="Really everything?"
+          action={async () => {
+            await deleteEverything();
+            startAnew();
+          }}
+        />
+      </div>
       <p role="status" className="mt-2 text-sm text-accent empty:hidden">
         {message}
       </p>
