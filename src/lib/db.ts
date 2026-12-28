@@ -83,6 +83,9 @@ export type Channel = {
   seenAt: number;
 };
 
+/** नया फोन, or "naya phone". */
+export type HindiLetters = "english" | "hindi";
+
 export type KeyName = "youtube" | "gemini" | "groq";
 export type Keys = Partial<Record<KeyName, string>>;
 

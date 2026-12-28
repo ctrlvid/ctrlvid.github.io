@@ -12,7 +12,7 @@ import {
   type Video,
 } from "./db";
 import { TIMEOUT, transcribe } from "./gemini";
-import { canTranscribe, storeTranscript } from "./library";
+import { canTranscribe, getHindiLetters, storeTranscript } from "./library";
 import { Problem } from "./problem";
 import { groupLines } from "./transcript-text";
 
@@ -111,6 +111,7 @@ export async function transcribeNextPart(): Promise<number> {
         ? await transcribe(gemini, video.id, start, end, {
             acceptDoubtful: job.attempts >= CAREFUL_ATTEMPTS,
             lengthKnown,
+            hindi: await getHindiLetters(),
           })
         : { lines: [], endsAt: null };
     if (endsAt !== null) await setLength(video.id, endsAt);

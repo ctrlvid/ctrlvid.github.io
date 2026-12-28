@@ -1,4 +1,9 @@
-/** Has an AI service write something: Groq if there's a key, then Gemini. */
+/**
+ * Has an AI service write something.
+ *
+ * Gemini can take in hours of transcripts at once. Groq's free plan can't, so
+ * that only gets short texts.
+ */
 
 import type { Keys } from "./db";
 import { BACKUP_MODEL, MODEL } from "./gemini";
@@ -6,6 +11,8 @@ import { Problem } from "./problem";
 
 // Someone is waiting, and there may be others to ask.
 const TIMEOUT = 25_000;
+/** Long texts take longer to go through. */
+const READ_TIMEOUT = 60_000;
 const GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai";
 
 type Service = {
@@ -34,9 +41,25 @@ export type Write = (
   maxTokens: number,
 ) => Promise<string>;
 
+export type Assistant = {
+  /** For short texts: Groq if there's a key, then Gemini. */
+  write: Write;
+  /** For very long ones. Missing without a Gemini key. */
+  read: Write | null;
+  /** Set if another service can step in when Gemini doesn't respond. */
+  hasOther?: boolean;
+};
+
+export const assistant = (keys: Keys): Assistant => ({
+  write: writer(services(keys), TIMEOUT),
+  read: keys.gemini
+    ? writer(services({ gemini: keys.gemini }), READ_TIMEOUT)
+    : null,
+  hasOther: !!keys.groq,
+});
+
 /** Asks the first one, or the next if that has no room for us. */
-export function writer(keys: Keys): Write {
-  const available = services(keys);
+function writer(available: Service[], timeout: number): Write {
 
   return async (...request) => {
     let first: unknown = new Problem(
@@ -45,7 +68,7 @@ export function writer(keys: Keys): Write {
     );
     for (const [index, service] of available.entries()) {
       try {
-        return await write(service, ...request);
+        return await write(service, timeout, ...request);
       } catch (error) {
         if (index === 0) first = error;
         if (
@@ -62,6 +85,7 @@ export function writer(keys: Keys): Write {
 
 async function write(
   { name, url, key, model }: Service,
+  timeout: number,
   instructions: string,
   message: string,
   maxTokens: number,
@@ -86,7 +110,7 @@ async function write(
         max_completion_tokens: maxTokens,
         reasoning_effort: "low",
       }),
-      signal: AbortSignal.timeout(TIMEOUT),
+      signal: AbortSignal.timeout(timeout),
     });
     text = await response.text();
   } catch {

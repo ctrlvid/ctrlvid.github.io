@@ -8,6 +8,7 @@ import {
   type Channel,
   database,
   getKeys,
+  type HindiLetters,
   type Job,
   type KeyName,
   onChange,
@@ -15,7 +16,7 @@ import {
   type Transcript,
   type Video,
 } from "./db";
-import { canTranscribe, getAutomatic } from "./library";
+import { canTranscribe, getAutomatic, getHindiLetters } from "./library";
 import { explain } from "./problem";
 import { NAME } from "./site";
 
@@ -53,6 +54,8 @@ export type Library = {
   keys: Record<KeyName, boolean>;
   /** Whether new videos get a transcript without asking for it. */
   automatic: boolean;
+  /** How Hindi is written in transcripts. */
+  hindiLetters: HindiLetters;
   /** Videos that could get a transcript and aren't waiting for one. */
   missing: number;
   /** How much isn't in the last download yet. */
@@ -118,6 +121,7 @@ async function read(): Promise<Library> {
     channels,
     keys,
     automatic,
+    hindiLetters,
     changes,
     downloadedAt,
   ] = await Promise.all([
@@ -128,6 +132,7 @@ async function read(): Promise<Library> {
     db.getAll("channels"),
     getKeys(),
     getAutomatic(),
+    getHindiLetters(),
     db.get("settings", "changes"),
     db.get("settings", "downloadedAt"),
   ]);
@@ -163,6 +168,7 @@ async function read(): Promise<Library> {
       .sort((a, b) => a.name.localeCompare(b.name)),
     channels: channels.sort((a, b) => a.title.localeCompare(b.title)),
     automatic,
+    hindiLetters,
     keys: {
       youtube: !!keys.youtube,
       gemini: !!keys.gemini,

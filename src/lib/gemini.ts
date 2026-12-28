@@ -5,7 +5,7 @@
  * downloaded from YouTube here.
  */
 
-import type { Line } from "./db";
+import type { HindiLetters, Line } from "./db";
 import { Problem } from "./problem";
 
 const HOST = "https://generativelanguage.googleapis.com/v1beta";
@@ -25,8 +25,15 @@ const MAX_GAP = 120;
 const NO_SPEECH = "NO_SPEECH";
 const INSTRUCTIONS = `Transcribe everything said in this part of the video, word for word, in the language spoken. Start a new line about every 15 seconds, beginning with the time in the full video it is said at, in minutes and seconds, like [07:45] or [83:05]. Write only the transcript. Leave nothing out and don't summarize, but skip music and anything sung. If nobody speaks, reply with just ${NO_SPEECH}.
 `;
+// Without this, it's chance which letters come out.
+const HINDI: Record<HindiLetters, string> = {
+  english: `If Hindi is spoken, write it in English letters, the way people type it in chats, like: Naya phone kharidne mein aajkal koi khaas excitement nahi hai. Never use Hindi (Devanagari) letters. Don't translate anything, and write every other language in its own letters.
+`,
+  hindi: `If Hindi is spoken, write it in Hindi (Devanagari) letters, also the English words in it, like: नया फोन खरीदने में आजकल कोई खास एक्साइटमेंट नहीं है। Don't translate anything, and write every other language in its own letters.
+`,
+};
 
-const LINE = /^\s*\[(?:(\d{1,2}):)?(\d{1,4}):(\d{2})(?:\.\d+)?(?:\]|:\s)\s*(.*)$/;
+const LINE = /^\s*\[(?:(\d{1,2}):)?(\d{1,4}):(\d{1,2})(?:\.\d+)?(?:\]|:\s)\s*(.*)$/;
 
 type Part = {
   /** Empty if nobody speaks in it. */
@@ -46,11 +53,15 @@ export async function transcribe(
   videoId: string,
   start: number,
   end: number,
-  { acceptDoubtful = false, lengthKnown = true } = {},
+  {
+    acceptDoubtful = false,
+    lengthKnown = true,
+    hindi = "english" as HindiLetters,
+  } = {},
 ): Promise<Part> {
   let reply: Awaited<ReturnType<typeof post>>;
   try {
-    reply = await ask(key, videoId, start, end);
+    reply = await ask(key, videoId, start, end, hindi);
   } catch (error) {
     // There's nothing left to hear.
     if (
@@ -81,7 +92,7 @@ export async function transcribe(
 }
 
 /** Ask the main model, or the backup if that has no room for us. */
-async function ask(...part: [string, string, number, number]) {
+async function ask(...part: [string, string, number, number, HindiLetters]) {
   try {
     return await post(MODEL, ...part);
   } catch (error) {
@@ -105,6 +116,7 @@ async function post(
   videoId: string,
   start: number,
   end: number,
+  hindi: HindiLetters,
 ) {
   let response: Response;
   let text: string;
@@ -125,7 +137,7 @@ async function post(
               content_layers: ["audio"],
             },
           },
-          { type: "text", text: INSTRUCTIONS },
+          { type: "text", text: INSTRUCTIONS + HINDI[hindi] },
         ],
         generation_config: { max_output_tokens: MAX_TOKENS },
       }),

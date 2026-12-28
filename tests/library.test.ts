@@ -17,6 +17,7 @@ import {
   saveKey,
   saveTranscript,
   setAutomatic,
+  setHindiLetters,
   setInCollection,
   stopAllTranscripts,
   stopTranscript,
@@ -528,6 +529,25 @@ test("new videos only get a transcript by themselves if that's on", async () => 
   await removeKey("gemini");
   await addVideos(id("nokey"));
   expect(await jobs()).toHaveLength(1);
+});
+
+test("Hindi is written in the letters chosen in Settings", async () => {
+  await save(video("one"), video("two"));
+  const asked: string[] = [];
+  fakeInternet((_, init) => {
+    asked.push(JSON.parse(String(init.body)).input[1].text);
+    return refused(500);
+  });
+
+  await requestTranscript(id("one"));
+  await transcribeNextPart();
+  await stopTranscript(id("one"));
+  await setHindiLetters("hindi");
+  await requestTranscript(id("two"));
+  await transcribeNextPart();
+
+  expect(asked[0]).toContain("in English letters");
+  expect(asked.at(-1)).toContain("in Hindi (Devanagari) letters");
 });
 
 test("collections move along to another browser", async () => {

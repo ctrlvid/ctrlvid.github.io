@@ -15,9 +15,14 @@ import { RemoveButton } from "@/components/remove-button";
 import { WithLibrary } from "@/components/with-library";
 import { restoreBackup, type Restored } from "@/lib/backup";
 import { checkChannels } from "@/lib/channels";
-import type { KeyName } from "@/lib/db";
+import type { HindiLetters, KeyName } from "@/lib/db";
 import { formatTime, plural } from "@/lib/format";
-import { removeKey, saveKey, setAutomatic } from "@/lib/library";
+import {
+  removeKey,
+  saveKey,
+  setAutomatic,
+  setHindiLetters,
+} from "@/lib/library";
 import { attempt } from "@/lib/problem";
 import { NAME } from "@/lib/site";
 import type { Library } from "@/lib/store";
@@ -28,6 +33,7 @@ export const SettingsView = () => (
       <div className="max-w-3xl">
         <Keys library={library} />
         <Automatic library={library} />
+        <Hindi library={library} />
         <YourLibrary library={library} />
       </div>
     )}
@@ -55,7 +61,7 @@ function Keys({ library: { keys } }: { library: Library }) {
         need="For transcripts and Ask"
         added={keys.gemini}
         does="Writes down what’s said in your videos, and answers your questions on the Ask page. Free up to a daily limit, then it goes on the next day."
-        note="Google gets the links of those videos, your questions, and the parts of your library that match them. With a free key, Google may use these to improve its products."
+        note="Google gets the links of those videos, your questions, and the transcripts or descriptions needed to answer them. With a free key, Google may use these to improve its products."
       >
         <li>
           Open <Out href="https://aistudio.google.com/apikey" />, log in with
@@ -94,7 +100,7 @@ function Keys({ library: { keys } }: { library: Library }) {
         title="Groq"
         need="Optional"
         added={keys.groq}
-        does="Answers questions on the Ask page instead of Gemini, which then only steps in when this one has reached its limit."
+        does="Answers questions on the Ask page when Gemini has reached its limit. It can’t read whole transcripts, so it goes by the parts that match your question."
         note="It gets your questions, and the parts of your library that match them."
       >
         <li>
@@ -296,6 +302,64 @@ function Automatic({
         {keys.gemini
           ? "When it’s off, you press a button for the ones you want. When it’s on, each new video uses some of your Gemini key’s free daily limit. Music is left out, and videos you already have don’t change."
           : "This needs a Gemini key. Add one above first."}
+      </p>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+const LETTERS: { value: HindiLetters; name: string; example: string }[] = [
+  {
+    value: "english",
+    name: "English letters",
+    example: "Naya phone kharidne mein koi excitement nahi hai",
+  },
+  {
+    value: "hindi",
+    name: "Hindi letters",
+    example: "नया फोन खरीदने में कोई एक्साइटमेंट नहीं है",
+  },
+];
+
+/** Chooses the letters Hindi is written in. */
+function Hindi({ library: { hindiLetters } }: { library: Library }) {
+  const id = useId();
+  const [error, setError] = useState<string>();
+
+  return (
+    <section className="mt-14">
+      <fieldset aria-describedby={id}>
+        <legend className="text-2xl font-semibold tracking-tight">
+          Hindi in transcripts
+        </legend>
+        <div className="mt-4 space-y-3">
+          {LETTERS.map(({ value, name, example }) => (
+            <label key={value} className="flex w-fit cursor-pointer items-start gap-3">
+              <input
+                type="radio"
+                name={`${id}-letters`}
+                checked={hindiLetters === value}
+                onChange={async () =>
+                  setError(await attempt(() => setHindiLetters(value)))
+                }
+                className="mt-1.5 shrink-0 accent-accent"
+              />
+              <span>
+                <span className="font-medium">{name}</span>
+                <span className="block text-muted">{example}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p id={id} className="mt-3 text-muted">
+        With English letters, searching for words like “phone” finds Hindi
+        videos too. Transcripts you already have don’t change: to get one
+        again, open it and press Replace.
       </p>
       {error && (
         <p role="alert" className="mt-2 text-sm text-danger">

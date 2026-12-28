@@ -20,6 +20,7 @@ test.each([
   ],
   ["[10:02] a\n[11:03] b", 600, 660, [[602, "a"], [660, "b"]], true],
   ["Sure!\n[00:01] a\nmore\n\n[00:02]", 0, 60, [[1, "a more"]], true],
+  ["[0:0] a\n[0:8] b", 0, 60, [[0, "a"], [8, "b"]], true],
   ["[00:01:  a\n[00:09]b", 0, 60, [[1, "a"], [9, "b"]], true],
   // Times that ran off, and minutes left out.
   [
@@ -58,6 +59,18 @@ test("asks for one part of a video", async () => {
     processing: { start_offset: "0s", end_offset: "60s" },
   });
   expect(requests[0].url.href).not.toContain("key");
+});
+
+test("says which letters to write Hindi in", async () => {
+  const requests = fakeInternet(() => written("[00:01] Hi"));
+  await transcribe("key", "dQw4w9WgXcQ", 0, 60);
+  await transcribe("key", "dQw4w9WgXcQ", 0, 60, { hindi: "hindi" });
+
+  const [english, hindi] = requests.map(
+    ({ init }) => JSON.parse(String(init.body)).input[1].text,
+  );
+  expect(english).toContain("write it in English letters");
+  expect(hindi).toContain("write it in Hindi (Devanagari) letters");
 });
 
 test.each([503, 429])("turns to the backup model after %i", async (status) => {

@@ -7,6 +7,7 @@ import {
   type Collection,
   database,
   getKeys,
+  type HindiLetters,
   type Job,
   type KeyName,
   type Transcript,
@@ -25,6 +26,7 @@ const MAX_LINKS = 500;
 const KNOWN_VIDEO = "jNQXAC9IVRw";
 
 const AUTOMATIC = "automaticTranscripts";
+const HINDI_LETTERS = "hindiLetters";
 const MAX_NAME = 120;
 
 export type Added = {
@@ -233,6 +235,18 @@ export async function getAutomatic(): Promise<boolean> {
 /** Only for videos added from now on. */
 export async function setAutomatic(on: boolean) {
   await (await database()).put("settings", on, AUTOMATIC);
+  changed();
+}
+
+/** How Hindi is written in transcripts. */
+export async function getHindiLetters(): Promise<HindiLetters> {
+  const chosen = await (await database()).get("settings", HINDI_LETTERS);
+  return chosen === "hindi" ? "hindi" : "english";
+}
+
+/** Only for what's written down from now on. */
+export async function setHindiLetters(letters: HindiLetters) {
+  await (await database()).put("settings", letters, HINDI_LETTERS);
   changed();
 }
 

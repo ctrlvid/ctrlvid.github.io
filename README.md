@@ -36,7 +36,7 @@ A key is like a password that lets the app use a service in your name.
 | Save videos, sort them into collections, search titles and channels, paste transcripts | **None** |
 | Have transcripts written for you, and ask questions | **Gemini**, free with a daily limit |
 | Follow channels, search descriptions too, and see lengths and dates | YouTube, free, if you like |
-| Ask more questions, a little faster | Groq, free with a limit, if you like |
+| Go on asking when Gemini has no room | Groq, free with a limit, if you like |
 
 The Settings page shows how to make each one, step by step.
 
@@ -49,6 +49,9 @@ The Settings page shows how to make each one, step by step.
 - Following a channel doesn't save its videos. You choose the ones you want.
 - You choose which videos get a transcript. In Settings you can have every new
   one get it by itself.
+- Hindi is written in English letters ("naya phone"), so searching for "phone"
+  finds it. In Settings you can choose Hindi letters instead.
+- You can ask follow-up questions, like "why does he say that?".
 - The AI can mishear words and get answers wrong. Every answer links to the
   moments it comes from, so you can check.
 
@@ -112,8 +115,8 @@ flowchart TD
 6. **Search** looks for each word in every title and passage, and knows that
    "saving" and "saved" belong together.
    → [`search.ts`](src/lib/search.ts) and [`words.ts`](src/lib/words.ts)
-7. **Ask** finds the passages most likely to help, and has an AI answer from
-   only those.
+7. **Ask** has an AI read your transcripts and answer from only those. If they
+   don't all fit, it first picks the videos to read.
    → [`ask.ts`](src/lib/ask.ts), `answerQuestion`
 
 ## Learn from it
@@ -125,7 +128,7 @@ Each solves a problem you'll meet in other projects too.
 <details>
 <summary><b>1. Never trust an AI's answer. Make it show where it's from.</b></summary>
 
-The AI gets numbered passages and has to end each sentence with a number, like
+The AI gets your transcripts in numbered passages, and has to end each sentence with a number, like
 `[3]`. The app turns the numbers into links to the moments. An answer without
 any is not shown at all, because nobody could check it. This way of answering
 from given texts is called *RAG*, retrieval-augmented generation.
@@ -155,14 +158,17 @@ Look at `recordFailure` in [`queue.ts`](src/lib/queue.ts).
 </details>
 
 <details>
-<summary><b>4. Ask in other words.</b></summary>
+<summary><b>4. Go by meaning, not by words.</b></summary>
 
-You ask about "overspending", but the video says "budget". So the app first
-asks the AI which words an answer would probably use, in the languages of your
-library, and searches for those as well. A question in Hindi can find an answer
-in an English video.
+You ask about "overspending", but the video says "budget". And the answer to
+"what's his main point?" isn't in any one sentence. So the AI reads whole
+transcripts, about five hours of speech at once.
 
-Look at `relatedWords` in [`ask.ts`](src/lib/ask.ts).
+If you have more than that, the app first asks the AI two things: which videos
+sound right, and which words an answer would probably use. It then sends those
+videos in full, and the best passages of the others.
+
+Look at `gather` and `lookFor` in [`ask.ts`](src/lib/ask.ts).
 </details>
 
 <details>

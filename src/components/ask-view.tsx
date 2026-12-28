@@ -1,16 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 
 import { CollectionSelect } from "@/components/collection-select";
 import { WithLibrary } from "@/components/with-library";
 import { link } from "@/lib/address";
-import { services, writer } from "@/lib/ai";
+import { assistant } from "@/lib/ai";
 import {
-  type Answer,
   answerQuestion,
   type AskIn,
+  type Exchange,
   type Source as AnswerSource,
 } from "@/lib/ask";
 import { getKeys } from "@/lib/db";
@@ -43,7 +43,7 @@ export const AskView = () => (
   </WithLibrary>
 );
 
-type Asked = { question: string; where: AskIn; answer: Answer };
+type Asked = Exchange & { where: AskIn };
 
 function Ask({
   library: { videos: all, collections, keys },
@@ -51,6 +51,8 @@ function Ask({
   library: Library;
 }) {
   const id = useId();
+  const latest = useRef<HTMLLIElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState("");
   const collection = collections.find((one) => one.id === chosen);
   const videos = collection
@@ -62,23 +64,22 @@ function Ask({
   const [where, setWhere] = useState<AskIn>(
     hasTranscripts ? "transcripts" : "descriptions",
   );
-  const [asked, setAsked] = useState<Asked>();
+  /** The conversation so far, oldest first. */
+  const [asked, setAsked] = useState<Asked[]>([]);
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
-  const names = [
-    ...new Set(
-      services({
-        groq: keys.groq ? "set" : undefined,
-        gemini: keys.gemini ? "set" : undefined,
-      }).map(({ name }) => name),
-    ),
-  ];
+  const following = asked.length > 0;
+
+  // The form is below the answers, so a new one starts out of sight.
+  useEffect(() => {
+    if (asked.length > 1) latest.current?.scrollIntoView();
+  }, [asked.length]);
 
   function ask() {
     const wanted = question.trim();
     if (pending || !wanted || !transcripts) return;
     startTransition(async () => {
-      setAsked(undefined);
+      setError(undefined);
       setError(
         await attempt(async () => {
           const answer = await answerQuestion(
@@ -88,34 +89,70 @@ function Ask({
             transcripts.filter(({ videoId }) =>
               videos.some((video) => video.id === videoId),
             ),
-            writer(await getKeys()),
+            assistant(await getKeys()),
+            asked,
           );
-          setAsked({ question: wanted, where, answer });
+          setAsked([...asked, { question: wanted, where, answer }]);
+          setQuestion("");
         }),
       );
     });
   }
 
+  function startOver() {
+    setAsked([]);
+    setError(undefined);
+    setQuestion("");
+    input.current?.focus();
+  }
+
   return (
     <>
+      <ol className="max-w-3xl">
+        {asked.map((one, index) => (
+          <li
+            key={index}
+            ref={index === asked.length - 1 ? latest : undefined}
+            className="mb-10 scroll-mt-6 border-b border-line pb-10"
+          >
+            <Answered {...one} latest={index === asked.length - 1} />
+          </li>
+        ))}
+      </ol>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           ask();
         }}
       >
-        <label htmlFor={id} className="text-sm font-medium">
-          Ask about your videos
-        </label>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <label htmlFor={id} className="text-sm font-medium">
+            {following ? "Ask more about this" : "Ask about your videos"}
+          </label>
+          {following && !pending && (
+            <button
+              type="button"
+              onClick={startOver}
+              className="rounded text-sm text-muted hover:text-ink hover:underline"
+            >
+              Start over
+            </button>
+          )}
+        </div>
         <div className="mt-1.5 flex gap-3">
           <input
+            ref={input}
             id={id}
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
             required
             maxLength={500}
             autoComplete="off"
-            placeholder="What did they say about saving money?"
+            placeholder={
+              following
+                ? "Why do they say that?"
+                : "What did they say about saving money?"
+            }
             className="w-full min-w-0 flex-1 rounded-md border border-line bg-panel px-3 py-2.5 text-base placeholder:text-muted"
           />
           <button
@@ -151,46 +188,58 @@ function Ask({
           ? `${collection ? "This collection has" : "You have"} no transcripts yet. Get them on the Videos page.`
           : CHOICES.find(({ value }) => value === where)?.hint}
       </p>
-      <div role="status" className="mt-8 max-w-3xl">
+      <div role="status" className="mt-6 max-w-3xl">
         {pending ? (
-          <p className="text-muted">Looking through your videos…</p>
-        ) : error ? (
-          <p className="text-danger">{error}</p>
+          <p className="text-muted">
+            Going through your videos. This can take a while…
+          </p>
         ) : (
-          asked && <Answered {...asked} />
+          error && <p className="text-danger">{error}</p>
         )}
       </div>
-      <p className="mt-10 max-w-3xl border-t border-line pt-4 text-sm text-muted">
-        Your question, and the parts of your videos’ text that match it, are
-        sent to {names.join(", or if that has no room, to ")}.
+      <p className="mt-8 max-w-3xl text-sm text-muted">
+        {keys.gemini
+          ? `Your questions, and the transcripts or descriptions needed to answer them, are sent to Gemini${keys.groq ? ", or parts of them to Groq if that has no room" : ""}.`
+          : "Your questions, and the parts of your videos’ text that match them, are sent to Groq. With a Gemini key, whole transcripts are read instead."}
       </p>
     </>
   );
 }
 
-function Answered({ question, where, answer: { parts, sources } }: Asked) {
+function Answered({
+  question,
+  where,
+  answer: { parts, sources },
+  latest,
+}: Asked & { latest: boolean }) {
+  const title = (
+    <h1 className="text-xl font-semibold tracking-tight break-words">
+      {question}
+    </h1>
+  );
   if (parts.length === 0) {
     return (
-      <p>
-        {where === "transcripts"
-          ? "Your transcripts don’t seem to answer that. Try asking in other words, look in titles and descriptions, or "
-          : "Your videos’ titles and descriptions don’t seem to answer that. Try asking in other words, look in transcripts, or "}
-        <Link
-          href={link("/search/", { q: question.slice(0, 200) })}
-          className="underline"
-        >
-          search for it
-        </Link>
-        .
-      </p>
+      <>
+        {title}
+        <p className="mt-3">
+          {where === "transcripts"
+            ? "Your transcripts don’t seem to answer that. Try asking in other words, look in titles and descriptions, or "
+            : "Your videos’ titles and descriptions don’t seem to answer that. Try asking in other words, look in transcripts, or "}
+          <Link
+            href={link("/search/", { q: question.slice(0, 200) })}
+            className="underline"
+          >
+            search for it
+          </Link>
+          .
+        </p>
+      </>
     );
   }
 
   return (
     <>
-      <h1 className="text-xl font-semibold tracking-tight break-words">
-        {question}
-      </h1>
+      {title}
       <p className="mt-3 leading-relaxed break-words whitespace-pre-line">
         {parts.map((part, index) => (
           <span key={index}>
@@ -210,18 +259,22 @@ function Answered({ question, where, answer: { parts, sources } }: Asked) {
           </span>
         ))}
       </p>
-      <h2 className="mt-8 font-semibold">Where this comes from</h2>
-      <ol className="mt-3 space-y-4">
-        {sources.map((source, index) => (
-          <li key={index} className="flex gap-3 text-sm">
-            <span className="w-5 shrink-0 text-right text-muted tabular-nums">
-              {index + 1}
-            </span>
-            <Source source={source} />
-          </li>
-        ))}
-      </ol>
-      <p className="mt-8 text-sm text-muted">
+      <details open={latest} className="mt-8">
+        <summary className="w-fit cursor-pointer font-semibold">
+          Where this comes from
+        </summary>
+        <ol className="mt-3 space-y-4">
+          {sources.map((source, index) => (
+            <li key={index} className="flex gap-3 text-sm">
+              <span className="w-5 shrink-0 text-right text-muted tabular-nums">
+                {index + 1}
+              </span>
+              <Source source={source} />
+            </li>
+          ))}
+        </ol>
+      </details>
+      <p className="mt-6 text-sm text-muted">
         Written by AI, which can get things wrong. Check the videos above
         before relying on it.
       </p>
@@ -286,8 +339,8 @@ const SetUp = () => (
       Add a key
     </Link>
     <p className="mt-6 text-sm text-muted">
-      Your questions, and the parts of your transcripts and descriptions that
-      match them, will be sent to that service.
+      Your questions, and the transcripts or descriptions needed to answer
+      them, will be sent to that service.
     </p>
   </div>
 );
